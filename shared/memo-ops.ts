@@ -1,6 +1,9 @@
-// Pure edits on the memo document: workspaceId -> checklist items. Inputs are never mutated.
+// Pure edits on the memo document: workspaceId -> lines. Each line is a note or a todo.
+// Inputs are never mutated.
+export type MemoKind = "note" | "todo";
 export interface MemoItem {
   id: string;
+  kind: MemoKind;
   text: string;
   done: boolean;
 }
@@ -12,24 +15,56 @@ function withItems(memos: Memos, workspaceId: string, items: MemoItem[]): Memos 
   return rest;
 }
 
-export function addItem(memos: Memos, workspaceId: string, text: string, id: string): Memos {
-  const trimmed = text.trim();
-  if (!trimmed) return memos;
-  return withItems(memos, workspaceId, [...(memos[workspaceId] ?? []), { id, text: trimmed, done: false }]);
-}
-
-export function toggleItem(memos: Memos, workspaceId: string, id: string): Memos {
-  const items = (memos[workspaceId] ?? []).map((i) => (i.id === id ? { ...i, done: !i.done } : i));
+function mapItem(memos: Memos, workspaceId: string, id: string, fn: (i: MemoItem) => MemoItem | null): Memos {
+  const items = (memos[workspaceId] ?? []).flatMap((i) => (i.id === id ? (fn(i) ?? []) : [i]));
   return withItems(memos, workspaceId, items);
 }
 
-export function removeItem(memos: Memos, workspaceId: string, id: string): Memos {
-  return withItems(memos, workspaceId, (memos[workspaceId] ?? []).filter((i) => i.id !== id));
+export function addItem(memos: Memos, workspaceId: string, text: string, id: string, kind: MemoKind): Memos {
+  const trimmed = text.trim();
+  if (!trimmed) return memos;
+  return withItems(memos, workspaceId, [...(memos[workspaceId] ?? []), { id, kind, text: trimmed, done: false }]);
 }
 
-export function removeWorkspace(memos: Memos, workspaceId: string): Memos {
-  return withItems(memos, workspaceId, []);
+export const toggleItem = (memos: Memos, workspaceId: string, id: string) =>
+  mapItem(memos, workspaceId, id, (i) => (i.kind === "todo" ? { ...i, done: !i.done } : i));
+
+export const setKind = (memos: Memos, workspaceId: string, id: string, kind: MemoKind) =>
+  mapItem(memos, workspaceId, id, (i) => ({ ...i, kind, done: kind === "todo" ? i.done : false }));
+
+export const editItem = (memos: Memos, workspaceId: string, id: string, text: string) =>
+  mapItem(memos, workspaceId, id, (i) => (text.trim() ? { ...i, text: text.trim() } : null));
+
+export const removeItem = (memos: Memos, workspaceId: string, id: string) =>
+  mapItem(memos, workspaceId, id, () => null);
+
+export const removeWorkspace = (memos: Memos, workspaceId: string) => withItems(memos, workspaceId, []);
+
+export function progress(items: readonly MemoItem[] | undefined) {
+  const todos = (items ?? []).filter((i) => i.kind === "todo");
+  return { done: todos.filter((i) => i.done).length, total: todos.length };
 }
 
-export const openCount = (items: readonly MemoItem[] | undefined) =>
-  items?.filter((i) => !i.done).length ?? 0;
+export const openCount = (items: readonly MemoItem[] | undefined) => {
+  const p = progress(items);
+  return p.total - p.done;
+};
+
+/** First line as plain text, for one-line previews. */
+export function preview(items: readonly MemoItem[] | undefined) {
+  const text = items?.[0]?.text ?? "";
+  return text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`~]/g, "")
+    .trim();
+}
+
+/** v1 stored todo-only lines without `kind`. */
+export function migrateFromV1(values: unknown): { memos: Memos } {
+  const old = (values as { memos?: Record<string, { id: string; text: string; done: boolean }[]> })?.memos ?? {};
+  const memos: Memos = {};
+  for (const [ws, items] of Object.entries(old)) {
+    memos[ws] = items.map((i) => ({ id: i.id, kind: "todo", text: i.text, done: i.done }));
+  }
+  return { memos };
+}
