@@ -18,7 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
 import { type MemoItem, type Memos, clearDone, openCount, preview, progress, removeWorkspace } from "../shared/memo-ops";
-import { toolsOnOwnRow } from "./card-layout";
+import { footerView, toolsOnOwnRow } from "./card-layout";
 import { setCardOpen, toggleCard, useCard } from "./card-state";
 import { ClearMenu, OPEN_ACTION } from "./controls";
 import { MemoList, Progress, metrics } from "./memo-list";
@@ -35,13 +35,15 @@ function cardStyle(theme: PluginTheme) {
 }
 
 // D: one collapsed line at the bottom of each chat while the session has memos; press to unfold.
-// The Memo pill and the shortcut unfold it too, also when the memo is still empty.
+// The Memo pill and the shortcut unfold it too, also when the memo is still empty; an embedded chat
+// has neither, so there an empty memo shows a chip in the card's place.
 export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFooterItemProps) {
   const { t } = useT();
   const workspaceId = useAgent(agentId, (a) => a.workspaceId);
   const { memos, update } = useMemos();
   const focus = useCard(agentId);
   const [composer] = useComposers({ agentId });
+  const tabFocused = useComposers({ focused: true }).length > 0;
   const open = focus !== undefined;
   const turn = useEased(open ? 1 : 0, 200);
   const items = (workspaceId && memos?.[workspaceId]) || [];
@@ -57,7 +59,16 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
     if (wasOpen.current && !open) composer?.focus().catch(() => {});
     wasOpen.current = open;
   }, [open]);
-  if (!workspaceId || !memos || (!items.length && !open)) return null;
+  if (!workspaceId || !memos) return null;
+  const view = footerView({ lines: items.length, open, tabFocused, live: composer !== undefined });
+  if (!view) return null;
+  if (view === "chip") {
+    return (
+      <View style={{ flexDirection: "row", marginTop: 16, marginBottom: 6, marginHorizontal: layout.compact ? 12 : 8 }}>
+        <ComposerPill icon={ICON} label={t("pill")} title={t("pillTitle")} onPress={() => toggleCard(agentId)} />
+      </View>
+    );
+  }
   const c = theme.colors;
   const title = items.length ? preview(items) : t("title");
   const ownRow = toolsOnOwnRow(cardWidth, layout.compact);
@@ -86,8 +97,9 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
           <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
             <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
           </Squish>
-          {/* The keys that fold and unfold this card, as the user has them bound; nothing without a keyboard. */}
-          <Shortcut action={OPEN_ACTION} />
+          {/* The keys that fold and unfold this card, as the user has them bound; nothing without a keyboard.
+              Paseo runs them only while an agent tab has focus, so elsewhere they would do nothing. */}
+          {tabFocused ? <Shortcut action={OPEN_ACTION} /> : null}
         </>
       )}
     </>
