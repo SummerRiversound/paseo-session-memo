@@ -4,7 +4,9 @@ import { Icon, Shortcut } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, type TextInput, type TextInputProps, type TextStyle, View } from "react-native";
 import { type BlockType, caretOnFirstLine, caretOnLastLine, type LineType } from "../shared/blocks";
-import { atToken, removeToken, slashDue, slashToken } from "../shared/slash";
+import { atStart, atToken, removeToken, slashDue, slashToken } from "../shared/slash";
+import { suggestions } from "../shared/when";
+import { SUGGESTION } from "./due-picker";
 import { dueLabel } from "./due-ui";
 import { en } from "./locales";
 import { useT } from "./messages";
@@ -205,7 +207,15 @@ export function useLineInput(theme: PluginTheme, o: Options) {
       : [];
   // One menu at a time: the `/` one, else an `@` due phrase, which is offered only when it names a time.
   const atTok = slashMatches.length || pos === null ? null : atToken(o.value, pos, now, locale, atDismissed);
-  const token = slashMatches.length ? slash : atTok;
+  // Before the phrase names a time: suggestions whose words it starts, so `@` alone already shows
+  // what it does; digits keep the menu while a time like `3시` is still being typed.
+  const atNew = slashMatches.length || atTok || pos === null ? null : atStart(o.value, pos, atDismissed);
+  const atWord = atNew?.phrase.trim().toLowerCase() ?? "";
+  const atSuggest = atNew
+    ? suggestions(now).filter(({ key }) => t(SUGGESTION[key][1]).toLowerCase().startsWith(atWord))
+    : [];
+  const atHint = !!atNew && (atSuggest.length > 0 || /^\d{1,2}$/.test(atWord));
+  const token = slashMatches.length ? slash : atTok ?? (atHint ? { start: atNew!.start, end: pos! } : null);
   const matches: Entry[] = slashMatches.length
     ? slashMatches
     : atTok
@@ -222,7 +232,21 @@ export function useLineInput(theme: PluginTheme, o: Options) {
           ),
           { id: "at:keep", pick: "keepText", icon: "Type", label: "atKeepText", keys: [] },
         ]
-      : [];
+      : atHint
+        ? [
+            ...atSuggest.map(
+              ({ key, at }): Entry => ({
+                id: `at:${key}`,
+                pick: { due: at, remind: true, remindBefore: 0 },
+                icon: SUGGESTION[key][0],
+                label: SUGGESTION[key][1],
+                keys: [],
+                hint: dueLabel(at.toISOString(), now, t, locale),
+              }),
+            ),
+            { id: "at:keep", pick: "keepText", icon: "Type", label: "atKeepText", keys: [] },
+          ]
+        : [];
   const open = matches.length > 0;
   const current = matches[Math.min(hi, matches.length - 1)];
   useEffect(() => setHi(0), [o.value]);
@@ -322,6 +346,7 @@ export function useLineInput(theme: PluginTheme, o: Options) {
       accessibilityLabel={slashMatches.length ? t("lineTypes") : t("due")}
       style={{ marginVertical: 4, padding: 4, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1 }}
     >
+      {atHint ? <Text style={{ color: c.foregroundMuted, fontSize: sm - 1, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 2 }}>{t("atHint")}</Text> : null}
       {matches.map((e) => (
         <Pressable
           key={e.id}

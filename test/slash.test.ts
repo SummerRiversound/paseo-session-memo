@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { atToken, removeToken, slashDue, slashToken } from "../shared/slash.ts";
+import { atStart, atToken, removeToken, slashDue, slashToken } from "../shared/slash.ts";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);
 
@@ -112,4 +112,12 @@ test("an @ dismissed with Escape does not reopen while its phrase grows", () => 
   assert.equal(tok("@내일", 3, 0), null);
   assert.equal(tok("@내일 3시", 6, 0), null);
   assert.notEqual(tok("x @내일", 5, 0), null, "another @ still opens");
+});
+
+test("an @ at the start or after a space opens at once, before the phrase names a time", () => {
+  assert.deepEqual(atStart("@", 1), { start: 0, phrase: "" });
+  assert.deepEqual(atStart("회의 @내", 6), { start: 3, phrase: "내" });
+  assert.equal(atStart("mail a@b", 8), null);
+  assert.equal(atStart("@ 표시", 2), null);
+  assert.equal(atStart("@내일", 3, 0), null);
 });

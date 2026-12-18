@@ -54,6 +54,19 @@ export interface AtToken {
   parsed: When;
 }
 
+/**
+ * An `@` the caret has just started a phrase after (at the start or after whitespace), whether or not
+ * the phrase names a time yet: the `@` menu opens on it at once, as `/` does. Null for a glued `@`
+ * (`a@b.com`), a phrase that starts with a space or crosses a line, and the `@` at `dismissed`.
+ */
+export function atStart(text: string, caret: number, dismissed?: number | null): { start: number; phrase: string } | null {
+  const before = text.slice(0, caret);
+  const start = before.lastIndexOf("@");
+  if (start < 0 || start === dismissed || (start > 0 && !/\s/.test(text[start - 1]))) return null;
+  const phrase = before.slice(start + 1);
+  return /^\s|[\n\r\t]/.test(phrase) ? null : { start, phrase };
+}
+
 // Words that join a due phrase without naming a time: "@friday at 7pm", "@내일 전에".
 const FILLERS = ["까지", "전에", "전", "에", "쯤", "by", "at", "on", "before", "until", "till", "due", "around"];
 

@@ -27,7 +27,7 @@ const BEFORE = [
   [1440, "remind1d"],
 ] as const;
 
-const SUGGESTION: Record<Suggestion, [icon: string, label: "dueIn1h" | "dueEvening" | "dueTomorrow" | "dueNextMonday"]> = {
+export const SUGGESTION: Record<Suggestion, [icon: string, label: "dueIn1h" | "dueEvening" | "dueTomorrow" | "dueNextMonday"]> = {
   in1h: ["Clock3", "dueIn1h"],
   evening: ["Moon", "dueEvening"],
   tomorrow: ["Sunrise", "dueTomorrow"],
