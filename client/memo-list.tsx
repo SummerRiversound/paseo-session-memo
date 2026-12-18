@@ -35,7 +35,7 @@ const web = Platform.OS === "web";
 const MONO = Platform.select({ web: "ui-monospace, SFMono-Regular, Menlo, monospace", ios: "Menlo", default: "monospace" });
 // Borderless field: the host TextInput draws its own box and focus ring, which doubled up here.
 
-function metrics(theme: PluginTheme) {
+export function metrics(theme: PluginTheme) {
   const fs = theme.fontSize?.base ?? 14;
   return { fs, lh: Math.round(fs * 1.5), sm: theme.fontSize?.sm ?? 12 };
 }
@@ -52,6 +52,8 @@ interface ListProps {
   focusSignal?: number;
   /** Search terms to mark in each line. */
   highlight?: readonly string[];
+  /** Room the first line leaves on its right for controls laid over it. */
+  firstInset?: number;
 }
 
 /** The type a new line below gets: headings stand alone, lists, todos and quotes carry on. */
@@ -63,7 +65,7 @@ const nextType = (type: LineType): LineType => (type === "h1" || type === "h2" |
  */
 type Opened = { after: string | null; fallback: string | null; n: number; text: string; type: LineType; indent: number };
 
-export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal, highlight }: ListProps) {
+export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal, highlight, firstInset }: ListProps) {
   const numbers = numbering(items);
   // The row the keyboard moved into: its text and caret, since a merge is not stored yet.
   const [edit, setEdit] = useState<{ id: string; n: number; at?: EditAt } | null>(null);
@@ -113,9 +115,12 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
     return true;
   }
 
+  // The first line keeps its element (no wrapper), so a line becoming first does not remount.
+  const first = anchor === null ? "opened" : items.length ? "row" : "add";
   const openedLine = opened ? (
     <AddLine
       key="opened"
+      inset={first === "opened" ? firstInset : undefined}
       theme={theme}
       workspaceId={workspaceId}
       update={update}
@@ -136,6 +141,7 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
           theme={theme}
           workspaceId={workspaceId}
           item={item}
+          inset={i === 0 && first === "row" ? firstInset : undefined}
           number={numbers[i]}
           update={update}
           onInsert={onInsert}
@@ -150,22 +156,22 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
     if (item.id === anchor) rows.push(openedLine);
   });
 
-  return (
-    <View>
-      {rows}
-      <AddLine
-        theme={theme}
-        workspaceId={workspaceId}
-        update={update}
-        onInsert={onInsert}
-        placeholder={placeholder}
-        quiet={items.length > 0}
-        focusSignal={focusSignal}
-        refocus={addFocus}
-        onLineKey={addKey}
-      />
-    </View>
+  rows.push(
+    <AddLine
+      key="add"
+      inset={first === "add" ? firstInset : undefined}
+      theme={theme}
+      workspaceId={workspaceId}
+      update={update}
+      onInsert={onInsert}
+      placeholder={placeholder}
+      quiet={items.length > 0}
+      focusSignal={focusSignal}
+      refocus={addFocus}
+      onLineKey={addKey}
+    />,
   );
+  return <View>{rows}</View>;
 }
 
 /** Text and caret a row starts editing with, when not its stored text with the caret at the end. */
@@ -267,6 +273,8 @@ type RowProps = Omit<ListProps, "items" | "placeholder" | "focusSignal"> & {
   number?: number;
   /** Shown at the line's end, before the hover actions (the overview's session name). */
   trailing?: ReactNode;
+  /** Room left on the right for controls laid over the line. */
+  inset?: number;
   /** Keyboard focus from the overview. */
   focused?: boolean;
   /** Starts editing each time this changes. */
@@ -281,7 +289,7 @@ type RowProps = Omit<ListProps, "items" | "placeholder" | "focusSignal"> & {
 /** `item` rewritten as `type`, by the same rule the stored edit uses. */
 const asType = (item: MemoItem, type: LineType) => setBlock({ x: [item] }, "x", item.id, type).x[0];
 
-export function Row({ theme, workspaceId, item, number, update, onInsert, highlight, trailing, focused, editSignal, editAt, onLineKey, onEnter }: RowProps) {
+export function Row({ theme, workspaceId, item, number, update, onInsert, highlight, trailing, inset, focused, editSignal, editAt, onLineKey, onEnter }: RowProps) {
   const c = theme.colors;
   const { t, locale } = useT();
   const [hover, setHover] = useState(false);
@@ -387,7 +395,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
   return (
     // Pointer enter/leave, not Pressable hover: react-native-web ends a parent's hover when the pointer
     // enters a nested pressable, which hid the actions under the pointer before they could be clicked.
-    <View onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
+    <View onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} style={inset ? { marginRight: inset } : undefined}>
       <Animated.View
         style={[
           {
@@ -538,6 +546,7 @@ function AddLine({
   onInsert,
   placeholder,
   quiet,
+  inset,
   focusSignal,
   refocus,
   onLineKey,
@@ -548,6 +557,8 @@ function AddLine({
 }: Pick<ListProps, "theme" | "workspaceId" | "update" | "onInsert" | "placeholder" | "focusSignal"> & {
   /** Lines exist above, so the hint shows only while the add line is hovered or focused. */
   quiet?: boolean;
+  /** Room left on the right for controls laid over the line. */
+  inset?: number;
   /** Focuses the add line each time this changes (the keyboard moved down into it). */
   refocus: number;
   onLineKey(key: LineKey, draft: string): boolean;
@@ -680,7 +691,7 @@ function AddLine({
     <View
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
-      style={{ marginTop: between ? 0 : 2, paddingLeft: indent * INDENT_STEP }}
+      style={{ marginTop: between ? 0 : 2, paddingLeft: indent * INDENT_STEP, marginRight: inset }}
     >
       <View
         style={{

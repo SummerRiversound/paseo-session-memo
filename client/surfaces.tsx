@@ -20,7 +20,7 @@ import { Animated, Text, View } from "react-native";
 import { type MemoItem, type Memos, clearDone, openCount, preview, progress, removeWorkspace } from "../shared/memo-ops";
 import { setCardOpen, toggleCard, useCard } from "./card-state";
 import { ClearMenu, OPEN_ACTION } from "./controls";
-import { MemoList, Progress } from "./memo-list";
+import { MemoList, Progress, metrics } from "./memo-list";
 import { Appear, Squish, useEased, usePop } from "./motion";
 import { type T, useT } from "./messages";
 import { useMemos } from "./use-memos";
@@ -45,6 +45,7 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   const turn = useEased(open ? 1 : 0, 200);
   const items = (workspaceId && memos?.[workspaceId]) || [];
   const iconPop = usePop(items.length);
+  const [toolsWidth, setToolsWidth] = useState(0);
   // Every fold (pill, shortcut, this header) goes through the card state, so it is caught here once:
   // the cursor goes back to the prompt. Mounting folded, or hiding when the memo empties, is no fold.
   const wasOpen = useRef(open);
@@ -55,44 +56,36 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   if (!workspaceId || !memos || (!items.length && !open)) return null;
   const c = theme.colors;
   const title = items.length ? preview(items) : t("title");
+  const chevron = (
+    <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
+      <Icon name="ChevronDown" size={15} color={c.foregroundMuted} />
+    </Animated.View>
+  );
+  const tools = (
+    <>
+      <Progress theme={theme} items={items} />
+      {open && items.length > 0 ? (
+        <ClearMenu
+          theme={theme}
+          label={t("clearMenu")}
+          choices={[
+            ...(progress(items).done > 0 ? [{ label: t("clearDone"), onPress: () => void update((m) => clearDone(m, workspaceId)) }] : []),
+            { label: t("clearAll"), danger: true, onPress: () => void update((m) => removeWorkspace(m, workspaceId)) },
+          ]}
+        />
+      ) : null}
+      <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
+        <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
+      </Squish>
+      {/* The keys that fold and unfold this card, as the user has them bound; nothing without a keyboard. */}
+      <Shortcut action={OPEN_ACTION} />
+    </>
+  );
   return (
     // The host gives a bare canvas at the chat column width, so the card brings its own inset to line up with messages.
     <Appear style={[cardStyle(theme), { marginTop: 16, marginBottom: 6, marginHorizontal: layout.compact ? 12 : 8, overflow: "hidden" }]}>
-      <Squish
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={t("footer", { text: title })}
-        onPress={() => setCardOpen(agentId, !open)}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
-      >
-        <Animated.View style={{ transform: [{ scale: iconPop }] }}>
-          <Icon name={ICON} size={15} color={c.statusWarning} />
-        </Animated.View>
-        <Text numberOfLines={1} style={{ flex: 1, color: c.foreground, fontSize: base(theme), fontWeight: "500" }}>
-          {title}
-        </Text>
-        <Progress theme={theme} items={items} />
-        {open && items.length > 0 ? (
-          <ClearMenu
-            theme={theme}
-            label={t("clearMenu")}
-            choices={[
-              ...(progress(items).done > 0 ? [{ label: t("clearDone"), onPress: () => void update((m) => clearDone(m, workspaceId)) }] : []),
-              { label: t("clearAll"), danger: true, onPress: () => void update((m) => removeWorkspace(m, workspaceId)) },
-            ]}
-          />
-        ) : null}
-        <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
-          <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
-        </Squish>
-        {/* The keys that fold and unfold this card, as the user has them bound; nothing without a keyboard. */}
-        <Shortcut action={OPEN_ACTION} />
-        <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
-          <Icon name="ChevronDown" size={15} color={c.foregroundMuted} />
-        </Animated.View>
-      </Squish>
       {open ? (
-        <Appear style={{ paddingHorizontal: 14, paddingBottom: 8, borderTopWidth: 1, borderColor: c.border, paddingTop: 6 }}>
+        <Appear style={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 8 }}>
           <MemoList
             theme={theme}
             workspaceId={workspaceId}
@@ -101,9 +94,44 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
             onInsert={composer ? (text) => (composer.insertText(text), void composer.focus()) : undefined}
             placeholder={t("sessionPlaceholder")}
             focusSignal={focus || undefined}
+            firstInset={toolsWidth + 8}
           />
+          {/* Unfolded, the header would repeat the first line, so its controls sit at that line's end instead. */}
+          <View
+            onLayout={(e) => setToolsWidth(Math.ceil(e.nativeEvent.layout.width))}
+            style={{ position: "absolute", top: 10, right: 14, height: metrics(theme).lh, flexDirection: "row", alignItems: "center", gap: 10 }}
+          >
+            {tools}
+            <Squish
+              accessibilityRole="button"
+              accessibilityState={{ expanded: true }}
+              accessibilityLabel={t("footer", { text: title })}
+              onPress={() => setCardOpen(agentId, false)}
+              hitSlop={8}
+              style={{ padding: 2, borderRadius: 5 }}
+            >
+              {chevron}
+            </Squish>
+          </View>
         </Appear>
-      ) : null}
+      ) : (
+        <Squish
+          accessibilityRole="button"
+          accessibilityState={{ expanded: false }}
+          accessibilityLabel={t("footer", { text: title })}
+          onPress={() => setCardOpen(agentId, true)}
+          style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+        >
+          <Animated.View style={{ transform: [{ scale: iconPop }] }}>
+            <Icon name={ICON} size={15} color={c.statusWarning} />
+          </Animated.View>
+          <Text numberOfLines={1} style={{ flex: 1, color: c.foreground, fontSize: base(theme), fontWeight: "500" }}>
+            {title}
+          </Text>
+          {tools}
+          {chevron}
+        </Squish>
+      )}
     </Appear>
   );
 }
