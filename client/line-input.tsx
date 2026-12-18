@@ -20,13 +20,13 @@ export const LINE_SCOPE = "memo-line";
 
 /** Registered in index.client.tsx; the focused memo input handles them. */
 export const LINE_ACTIONS = [
-  { action: "line.h1", title: "blockH1", combo: "Mod+Alt+1", choice: "h1" },
-  { action: "line.h2", title: "blockH2", combo: "Mod+Alt+2", choice: "h2" },
-  { action: "line.h3", title: "blockH3", combo: "Mod+Alt+3", choice: "h3" },
-  { action: "line.todo", title: "blockTodo", combo: "Mod+Alt+4", choice: "todo" },
-  { action: "line.note", title: "blockNote", combo: "Mod+Alt+5", choice: "bullet" },
-  { action: "line.numbered", title: "blockNumbered", combo: "Mod+Alt+6", choice: "numbered" },
-  { action: "line.quote", title: "blockQuote", combo: "Mod+Alt+7", choice: "quote" },
+  { action: "line.h1", title: "blockH1", combo: "Ctrl+Alt+1", choice: "h1" },
+  { action: "line.h2", title: "blockH2", combo: "Ctrl+Alt+2", choice: "h2" },
+  { action: "line.h3", title: "blockH3", combo: "Ctrl+Alt+3", choice: "h3" },
+  { action: "line.todo", title: "blockTodo", combo: "Ctrl+Alt+4", choice: "todo" },
+  { action: "line.note", title: "blockNote", combo: "Ctrl+Alt+5", choice: "bullet" },
+  { action: "line.numbered", title: "blockNumbered", combo: "Ctrl+Alt+6", choice: "numbered" },
+  { action: "line.quote", title: "blockQuote", combo: "Ctrl+Alt+7", choice: "quote" },
   { action: "line.done", title: "kbLineDone", combo: "Mod+Enter", choice: null },
 ] as const;
 
