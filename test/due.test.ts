@@ -1,30 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dueState, parseClock, quickDue, remindersDue } from "../shared/due.ts";
+import { dueState, remindersDue } from "../shared/due.ts";
 
 // Local times, so the tests hold in any time zone.
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);
-
-test("quick picks land on the expected local times", () => {
-  const now = at(18, 10, 7);
-  assert.deepEqual(quickDue("30m", now), at(18, 10, 37));
-  assert.deepEqual(quickDue("1h", now), at(18, 11, 7));
-  assert.deepEqual(quickDue("evening", now), at(18, 18));
-  assert.deepEqual(quickDue("tomorrow", now), at(19, 9));
-});
-
-test("this evening rolls to tomorrow once it is nearly evening", () => {
-  assert.deepEqual(quickDue("evening", at(18, 17, 45)), at(19, 18));
-});
-
-test("a typed clock time is today, or tomorrow when it already passed", () => {
-  const now = at(18, 14, 0);
-  assert.deepEqual(parseClock("16:30", now), at(18, 16, 30));
-  assert.deepEqual(parseClock("9:05", now), at(19, 9, 5));
-  assert.deepEqual(parseClock("0930", now), at(19, 9, 30));
-  assert.equal(parseClock("25:00", now), null);
-  assert.equal(parseClock("soon", now), null);
-});
 
 test("due state compares against now and calendar days", () => {
   const now = at(18, 14, 0);
@@ -47,4 +26,12 @@ test("reminders fire once, for open reminded todos whose due falls in the window
   const t = at(18, 16).getTime();
   assert.deepEqual(remindersDue(memos, t - 20_000, t).map((r) => r.item.id), ["a"]);
   assert.deepEqual(remindersDue(memos, t, t + 20_000), [], "already past at the window start");
+});
+
+test("an early reminder fires that many minutes before the due time, not at it", () => {
+  const memos = { ws1: [{ id: "a", kind: "todo" as const, text: "x", done: false, due: at(18, 16).toISOString(), remind: true, remindBefore: 10 }] };
+  const early = at(18, 15, 50).getTime();
+  assert.deepEqual(remindersDue(memos, early - 20_000, early).map((r) => r.item.id), ["a"]);
+  const due = at(18, 16).getTime();
+  assert.deepEqual(remindersDue(memos, due - 20_000, due), []);
 });

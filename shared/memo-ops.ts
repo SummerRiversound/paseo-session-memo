@@ -12,6 +12,8 @@ export interface MemoItem {
   due?: string;
   /** Notify when `due` arrives; todos only. */
   remind?: boolean;
+  /** Minutes before `due` the reminder fires; absent means at `due`. */
+  remindBefore?: number;
   /** Creation time, epoch ms. Lines from before 0.3.0 have none. */
   at?: number;
   /** Nesting level 1-3; absent means 0. */
@@ -77,22 +79,29 @@ export const toggleItem = (memos: Memos, workspaceId: string, id: string) =>
   mapItem(memos, workspaceId, id, (i) => (i.kind === "todo" ? { ...i, done: !i.done } : i));
 
 export const setKind = (memos: Memos, workspaceId: string, id: string, kind: MemoKind) =>
-  mapItem(memos, workspaceId, id, ({ due: _d, remind: _r, ...i }) =>
-    kind === "todo" ? { ...i, kind, ...(_d ? { due: _d } : {}), ...(_r ? { remind: _r } : {}) } : { ...i, kind, done: false },
+  mapItem(memos, workspaceId, id, ({ due: _d, remind: _r, remindBefore: _b, ...i }) =>
+    kind === "todo"
+      ? { ...i, kind, ...(_d ? { due: _d } : {}), ...(_r ? { remind: _r } : {}), ...(_b ? { remindBefore: _b } : {}) }
+      : { ...i, kind, done: false },
   );
 
-/** Set or clear (due null) a todo's due time and reminder. */
-export const setDue = (memos: Memos, workspaceId: string, id: string, due: string | null, remind: boolean) =>
-  mapItem(memos, workspaceId, id, ({ due: _d, remind: _r, ...i }) =>
-    i.kind === "todo" && due ? { ...i, due, ...(remind ? { remind: true } : {}) } : i,
-  );
+/**
+ * Set or clear (due null) a todo's due time and reminder. `remindBefore` in minutes: 0 fires at the
+ * due time, undefined keeps what the line had.
+ */
+export const setDue = (memos: Memos, workspaceId: string, id: string, due: string | null, remind: boolean, remindBefore?: number) =>
+  mapItem(memos, workspaceId, id, ({ due: _d, remind: _r, remindBefore: _b, ...i }) => {
+    if (i.kind !== "todo" || !due) return i;
+    const before = remindBefore ?? _b;
+    return { ...i, due, ...(remind ? { remind: true } : {}), ...(before ? { remindBefore: before } : {}) };
+  });
 
 /** Rewrites the line as `type`: a note with that prefix, or a todo without one. */
 export const setBlock = (memos: Memos, workspaceId: string, id: string, type: LineType) =>
   mapItem(memos, workspaceId, id, (i) => {
     const body = i.kind === "todo" ? i.text : parseBlock(i.text).body;
     if (type === "todo") return { ...(i.kind === "todo" ? i : { ...i, done: false }), kind: "todo", text: body };
-    const { due: _d, remind: _r, ...rest } = i;
+    const { due: _d, remind: _r, remindBefore: _b, ...rest } = i;
     return { ...rest, kind: "note", done: false, text: blockPrefix(type) + body };
   });
 

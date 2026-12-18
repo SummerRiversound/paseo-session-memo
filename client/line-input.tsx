@@ -4,8 +4,7 @@ import { Icon, Shortcut } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, type TextInput, type TextInputProps, type TextStyle, View } from "react-native";
 import { type BlockType, caretOnFirstLine, caretOnLastLine, type LineType } from "../shared/blocks";
-import { type Quick, quickDue } from "../shared/due";
-import { parseDueQuery, removeToken, slashToken } from "../shared/slash";
+import { atToken, removeToken, slashDue, slashToken } from "../shared/slash";
 import { dueLabel } from "./due-ui";
 import { en } from "./locales";
 import { useT } from "./messages";
@@ -17,8 +16,14 @@ export const INDENT_STEP = 18;
 
 /** What the line shortcuts and the line-type entries of the `/` menu do to the line being written. */
 export type Choice = LineType | "indent" | "outdent";
-/** Everything the `/` menu can do: a Choice, a due time, or one of the line actions. */
-export type Pick = Choice | Date | "clearDue" | "remindOn" | "remindOff" | "done" | "undone" | "insert" | "delete";
+/** A due time from the menus; `remind` and `remindBefore` keep the line's own when left out. */
+export interface DueSet {
+  due: Date;
+  remind?: boolean;
+  remindBefore?: number;
+}
+/** Everything the `/` and `@` menus can do: a Choice, a due time, opening the due picker, or one of the line actions. */
+export type Pick = Choice | DueSet | "dueMenu" | "clearDue" | "remindOn" | "remindOff" | "done" | "undone" | "insert" | "delete";
 
 /** Live only while a memo input (add line or row edit) has focus. */
 export const LINE_SCOPE = "memo-line";
@@ -38,7 +43,8 @@ export const LINE_ACTIONS = [
 type Key = keyof typeof en;
 interface Entry {
   id: string;
-  pick: Pick;
+  /** "keepText": the `@` menu's "Keep as text", handled here. */
+  pick: Pick | "keepText";
   icon: string;
   label: Key;
   /** English words that find it whatever the app language. */
@@ -63,13 +69,6 @@ const LINE_ENTRIES: Entry[] = [
 ];
 for (const e of LINE_ENTRIES) e.action = LINE_ACTIONS.find((a) => a.choice === e.id)?.action;
 
-const QUICK: [Quick, Key, string[]][] = [
-  ["30m", "slashDue30", ["30", "soon"]],
-  ["1h", "slashDue1h", ["1h", "hour"]],
-  ["evening", "slashDueEvening", ["evening", "tonight"]],
-  ["tomorrow", "slashDueTomorrow", ["tomorrow", "morning"]],
-];
-
 /** What the line being written is, for the `/` entries that depend on it. */
 export interface LineState {
   todo: boolean;
@@ -84,11 +83,10 @@ export interface LineState {
   remove: boolean;
 }
 
-function entries(s: LineState, now: Date): Entry[] {
-  const due = ["due", "time"];
+function entries(s: LineState): Entry[] {
   const out: Entry[] = [
     ...LINE_ENTRIES,
-    ...QUICK.map(([q, label, keys]): Entry => ({ id: `due:${q}`, pick: quickDue(q, now), icon: "Clock", label, keys: [...due, ...keys] })),
+    { id: "dueMenu", pick: "dueMenu", icon: "CalendarClock", label: "slashDuePick", keys: ["due", "time", "date", "when", "deadline", "remind", "reminder"] },
   ];
   if (s.hasDue) {
     out.push({ id: "clearDue", pick: "clearDue", icon: "CalendarX", label: "slashClearDue", keys: ["clear", "due", "nodue"] });
@@ -175,6 +173,8 @@ export function useLineInput(theme: PluginTheme, o: Options) {
   const [focused, setFocused] = useState(false);
   // The `/` whose menu Escape closed; it stays closed until that token is gone.
   const [dismissed, setDismissed] = useState<number | null>(null);
+  // The same for an `@` due phrase: Escape or "Keep as text" leaves it as typed.
+  const [atDismissed, setAtDismissed] = useState<number | null>(null);
   const [hi, setHi] = useState(0);
   const [height, setHeight] = useState(0);
   // The caret as last reported; null until the field reports one (an empty field has it at 0).
@@ -191,23 +191,47 @@ export function useLineInput(theme: PluginTheme, o: Options) {
   }, [tail]);
 
   const cur = selection ?? sel;
-  const token = cur && cur.start !== cur.end ? null : slashToken(o.value, Math.min(cur?.start ?? o.value.length, o.value.length));
+  const pos = cur && cur.start !== cur.end ? null : Math.min(cur?.start ?? o.value.length, o.value.length);
+  const slash = pos === null ? null : slashToken(o.value, pos);
   const now = new Date();
-  const due = token ? parseDueQuery(token.query, now) : null;
-  const q = token?.query ?? "";
-  const matches: Entry[] =
-    token && token.start !== dismissed
+  const due = slash ? slashDue(slash.query, now, locale) : null;
+  const q = slash?.query ?? "";
+  const slashMatches: Entry[] =
+    slash && slash.start !== dismissed
       ? [
-          ...(due ? [{ id: "due:typed", pick: due, icon: "Clock", label: "slashDueAt" as Key, keys: [], text: t("slashDueAt", { time: dueLabel(due.toISOString(), now, t, locale) }) }] : []),
-          ...entries(o.line, now).filter((e) => t(e.label).toLowerCase().includes(q) || e.keys.some((k) => k.startsWith(q))),
+          ...(due ? [{ id: "due:typed", pick: { due }, icon: "Clock", label: "slashDueAt" as Key, keys: [], text: t("slashDueAt", { time: dueLabel(due.toISOString(), now, t, locale) }) }] : []),
+          ...entries(o.line).filter((e) => t(e.label).toLowerCase().includes(q) || e.keys.some((k) => k.startsWith(q))),
+        ]
+      : [];
+  // One menu at a time: the `/` one, else an `@` due phrase, which is offered only when it names a time.
+  const atTok = slashMatches.length || pos === null ? null : atToken(o.value, pos, now, locale, atDismissed);
+  const token = slashMatches.length ? slash : atTok;
+  const matches: Entry[] = slashMatches.length
+    ? slashMatches
+    : atTok
+      ? [
+          ...[atTok.parsed.best!, ...atTok.parsed.alternatives.slice(0, 2)].map(
+            (d, i): Entry => ({
+              id: `at:${i}`,
+              pick: { due: d, remind: true, remindBefore: 0 },
+              icon: "AlarmClock",
+              label: "atDue",
+              keys: [],
+              text: t("atDue", { time: dueLabel(d.toISOString(), now, t, locale) }),
+            }),
+          ),
+          { id: "at:keep", pick: "keepText", icon: "Type", label: "atKeepText", keys: [] },
         ]
       : [];
   const open = matches.length > 0;
   const current = matches[Math.min(hi, matches.length - 1)];
   useEffect(() => setHi(0), [o.value]);
   useEffect(() => {
-    if (!token) setDismissed(null);
-  }, [token?.start]);
+    if (!slash) setDismissed(null);
+  }, [slash?.start]);
+  useEffect(() => {
+    if (atDismissed !== null && o.value[atDismissed] !== "@") setAtDismissed(null);
+  }, [o.value]);
 
   const scope = useActionScope(LINE_SCOPE, { active: focused });
   for (const a of LINE_ACTIONS) {
@@ -216,16 +240,17 @@ export function useLineInput(theme: PluginTheme, o: Options) {
   }
 
   function pick(e: Entry) {
-    const r = token ? removeToken(o.value, token) : { text: o.value, caret: o.value.length };
     picking.current = true;
+    setTimeout(() => {
+      picking.current = false;
+      // Insert, Delete and the due picker leave the line; everything else keeps writing it.
+      if (e.pick !== "insert" && e.pick !== "delete" && e.pick !== "dueMenu") ref.current?.focus();
+    }, 0);
+    if (e.pick === "keepText") return setAtDismissed(token!.start);
+    const r = token ? removeToken(o.value, token) : { text: o.value, caret: o.value.length };
     setTail(r.text.length - r.caret);
     o.onChangeText(r.text);
     o.onPick(e.pick, r.text);
-    setTimeout(() => {
-      picking.current = false;
-      // Insert and Delete leave the line; everything else keeps writing it.
-      if (e.pick !== "insert" && e.pick !== "delete") ref.current?.focus();
-    }, 0);
   }
   /** The collapsed caret, or null when unknown in a non-empty field. Clamped: a value set from code reports no new caret. */
   const caretAt = () => (caret.current ? Math.min(caret.current.start, o.value.length) : o.value ? null : 0);
@@ -243,8 +268,9 @@ export function useLineInput(theme: PluginTheme, o: Options) {
       caret.current = null;
       setFocused(false);
       if (picking.current) return;
-      // Leaving while the menu is open (a tap elsewhere) must not save the `/query` into the line.
-      o.onBlur?.(open && token ? removeToken(o.value, token).text : o.value);
+      // Leaving while the `/` menu is open (a tap elsewhere) must not save the `/query` into the line;
+      // an `@` phrase is the user's text and stays.
+      o.onBlur?.(slashMatches.length && slash ? removeToken(o.value, slash).text : o.value);
     },
     onSelectionChange: (e) => {
       caret.current = e.nativeEvent.selection;
@@ -262,7 +288,7 @@ export function useLineInput(theme: PluginTheme, o: Options) {
           return setHi((s) => (Math.min(s, matches.length - 1) + d + matches.length) % matches.length);
         }
         if ((k.key === "Enter" && !k.shiftKey && !k.isComposing) || k.key === "Tab") return stop(), pick(current!);
-        if (k.key === "Escape") return stop(), setDismissed(token!.start);
+        if (k.key === "Escape") return stop(), (slashMatches.length ? setDismissed : setAtDismissed)(token!.start);
       }
       if (k.key === "Escape") return o.onEscape?.();
       // keyCode 229: an IME (Korean, Japanese…) is still composing.
@@ -293,7 +319,7 @@ export function useLineInput(theme: PluginTheme, o: Options) {
   const menu = open ? (
     <View
       accessibilityRole="menu"
-      accessibilityLabel={t("lineTypes")}
+      accessibilityLabel={slashMatches.length ? t("lineTypes") : t("due")}
       style={{ marginVertical: 4, padding: 4, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1 }}
     >
       {matches.map((e) => (

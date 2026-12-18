@@ -195,3 +195,22 @@ test("inserting a blank line changes nothing", () => {
   const memos: Memos = { ws: [note("a", "one")] };
   assert.equal(insertItem(memos, "ws", "a", newItem("  ", "n", "note")), memos);
 });
+
+test("an early reminder is kept by every edit that keeps the due time, and goes with it", () => {
+  const due = "2026-12-18T07:00:00.000Z";
+  let m = setDue({ ws1: [todo("a", "t")] }, "ws1", "a", due, true, 10);
+  assert.deepEqual(m.ws1[0], { ...todo("a", "t"), due, remind: true, remindBefore: 10 });
+  const kept = (x: Memos) => assert.equal(x.ws1[0].remindBefore, 10);
+  kept(toggleItem(m, "ws1", "a"));
+  kept(editItem(m, "ws1", "a", "new"));
+  kept(setIndent(m, "ws1", "a", 1));
+  kept(setKind(m, "ws1", "a", "todo"));
+  kept(setBlock(m, "ws1", "a", "todo"));
+  // Moving the due time or toggling the bell keeps it unless a new one is given.
+  kept(setDue(m, "ws1", "a", "2026-12-19T07:00:00.000Z", false));
+  assert.equal(setDue(m, "ws1", "a", due, true, 0).ws1[0].remindBefore, undefined);
+  assert.equal(setDue(m, "ws1", "a", null, false).ws1[0].remindBefore, undefined);
+  assert.equal(setBlock(m, "ws1", "a", "bullet").ws1[0].remindBefore, undefined);
+  m = setKind(m, "ws1", "a", "note");
+  assert.equal(m.ws1[0].remindBefore, undefined);
+});

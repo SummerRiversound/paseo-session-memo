@@ -10,6 +10,7 @@ const item = z.object({
   done: z.boolean(),
   due: z.string().optional(),
   remind: z.boolean().optional(),
+  remindBefore: z.number().optional(),
   at: z.number().optional(),
   indent: z.number().optional(),
 });

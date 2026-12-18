@@ -21,7 +21,8 @@ import {
   setKind,
   toggleItem,
 } from "../shared/memo-ops";
-import { DueChip, DueEditor } from "./due-ui";
+import { DuePicker } from "./due-picker";
+import { DueChip } from "./due-ui";
 import { blockText, choiceIcon, INDENT_STEP, type LineKey, useLineInput } from "./line-input";
 import { bare } from "./styles";
 import { type T, useT } from "./messages";
@@ -348,10 +349,16 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
       const base = (text ?? draft).trim() ? (text ?? draft) : item.text;
       const keep = (m: Memos) => (base === item.text ? m : editItem(m, workspaceId, item.id, base));
       const on = (edit: (m: Memos) => Memos) => (setDraft(base), void update((m) => edit(keep(m))));
-      if (p instanceof Date) {
+      if (typeof p === "object") {
         // A due time makes a note a todo.
         setDraft(asType({ ...item, text: base.trim() }, "todo").text);
-        return void update((m) => setDue(setBlock(keep(m), workspaceId, item.id, "todo"), workspaceId, item.id, p.toISOString(), !!item.remind));
+        return void update((m) =>
+          setDue(setBlock(keep(m), workspaceId, item.id, "todo"), workspaceId, item.id, p.due.toISOString(), p.remind ?? !!item.remind, p.remindBefore),
+        );
+      }
+      if (p === "dueMenu") {
+        end(true, base);
+        return setDueOpen(true);
       }
       if (p === "indent" || p === "outdent") return on((m) => setIndent(m, workspaceId, item.id, (item.indent ?? 0) + (p === "indent" ? 1 : -1)));
       if (p === "clearDue") return on((m) => setDue(m, workspaceId, item.id, null, false));
@@ -465,18 +472,25 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
             />
           ) : null}
           {dueOpen ? (
-            <DueEditor
+            <DuePicker
               theme={theme}
-              t={t}
-              hasDue={!!item.due}
-              onPick={(d) => {
+              value={item.due ? item : undefined}
+              onSet={(v) => {
                 setDueOpen(false);
-                void update((m) => setDue(m, workspaceId, item.id, d.toISOString(), item.remind ?? false));
+                // Set from a note (the `/` menu), it becomes a todo.
+                void update((m) =>
+                  setDue(setBlock(m, workspaceId, item.id, "todo"), workspaceId, item.id, v.due.toISOString(), v.remind, v.remindBefore),
+                );
               }}
-              onClear={() => {
-                setDueOpen(false);
-                void update((m) => setDue(m, workspaceId, item.id, null, false));
-              }}
+              onClear={
+                item.due
+                  ? () => {
+                      setDueOpen(false);
+                      void update((m) => setDue(m, workspaceId, item.id, null, false));
+                    }
+                  : undefined
+              }
+              onClose={() => setDueOpen(false)}
             />
           ) : null}
         </View>
@@ -511,6 +525,9 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
 }
 
 const TODO_PREFIX = /^\[\s?\]\s/;
+
+/** A due time chosen for the line being written; it is set as the line is added. */
+type Pending = { due: string; remind: boolean; remindBefore?: number };
 
 function AddLine({
   theme,
@@ -548,7 +565,8 @@ function AddLine({
   const [draft, setDraft] = useState(initial?.text ?? "");
   const [start, setStart] = useState<number | undefined>(initial?.text ? 0 : undefined);
   // A due time picked from the `/` menu for the line being written; the line is added as a todo with it.
-  const [pending, setPending] = useState<{ due: string; remind: boolean } | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [picker, setPicker] = useState(false);
   const kindPop = usePop(type, 1.3);
   const todo = type === "todo";
   const text = blockText(theme, type);
@@ -567,14 +585,14 @@ function AddLine({
   }
   const lineText = (body: string) => (todo ? body.trim() : blockPrefix(type) + body.trim());
   /** Stores `rows` in order: after `after` for an opened line, else at the end. */
-  function put(rows: MemoItem[], due?: { due: string; remind: boolean } | null) {
+  function put(rows: MemoItem[], due?: Pending | null) {
     void update((m) => {
       // "" names no line, so the add line appends.
       let prev = after === undefined ? "" : after;
       return rows.reduce((acc, row) => {
         const next = insertItem(acc, workspaceId, prev, row);
         prev = row.id;
-        return due ? setDue(next, workspaceId, row.id, due.due, due.remind) : next;
+        return due ? setDue(next, workspaceId, row.id, due.due, due.remind, due.remindBefore) : next;
       }, m);
     });
     if (rows.length) onAdded?.(rows[rows.length - 1].id);
@@ -615,10 +633,11 @@ function AddLine({
     selection: start === undefined ? undefined : { start, end: start },
     line: { todo, hasDue: todo && !!pending, remind: !!pending?.remind, insert: !!onInsert, remove: false },
     onPick(p, body) {
-      if (p instanceof Date) {
+      if (typeof p === "object") {
         setType("todo");
-        return setPending((d) => ({ due: p.toISOString(), remind: d?.remind ?? false }));
+        return setPending((d) => ({ due: p.due.toISOString(), remind: p.remind ?? d?.remind ?? false, remindBefore: p.remindBefore ?? d?.remindBefore }));
       }
+      if (p === "dueMenu") return setPicker(true);
       if (p === "clearDue") return setPending(null);
       if (p === "remindOn" || p === "remindOff") return setPending((d) => d && { ...d, remind: p === "remindOn" });
       if (p === "insert") {
@@ -695,8 +714,34 @@ function AddLine({
               item={{ ...pending, done: false }}
               t={t}
               locale={locale}
+              onEdit={() => setPicker((v) => !v)}
               onToggleRemind={() => setPending((d) => d && { ...d, remind: !d.remind })}
               onClear={() => setPending(null)}
+            />
+          ) : null}
+          {picker ? (
+            <DuePicker
+              theme={theme}
+              value={todo && pending ? pending : undefined}
+              onSet={(v) => {
+                setType("todo");
+                setPending({ due: v.due.toISOString(), remind: v.remind, remindBefore: v.remindBefore });
+                setPicker(false);
+                input.current?.focus();
+              }}
+              onClear={
+                todo && pending
+                  ? () => {
+                      setPending(null);
+                      setPicker(false);
+                      input.current?.focus();
+                    }
+                  : undefined
+              }
+              onClose={() => {
+                setPicker(false);
+                input.current?.focus();
+              }}
             />
           ) : null}
         </View>

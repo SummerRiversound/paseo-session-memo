@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseDueQuery, removeToken, slashToken } from "../shared/slash.ts";
+import { atToken, removeToken, slashDue, slashToken } from "../shared/slash.ts";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);
 
@@ -47,21 +47,69 @@ test("removing the command keeps the rest of the line and puts the caret where i
   assert.deepEqual(removeToken("/h1 title", slashToken("/h1 title", 3)!), { text: "title", caret: 0 });
 });
 
-test("a typed clock time is a due time", () => {
+test("a typed clock time or day word is a due time; a bare number is not", () => {
   const now = at(18, 10);
-  assert.deepEqual(parseDueQuery("15:30", now), at(18, 15, 30));
-  assert.deepEqual(parseDueQuery("9:00", now), at(19, 9));
-  assert.equal(parseDueQuery("todo", now), null);
-  assert.equal(parseDueQuery("9", now), null);
+  assert.deepEqual(slashDue("15:30", now, "en"), at(18, 15, 30));
+  assert.deepEqual(slashDue("9:00", now, "en"), at(19, 9));
+  assert.equal(slashDue("todo", now, "en"), null);
+  assert.equal(slashDue("9", now, "en"), null);
+  assert.equal(slashDue("1", now, "en"), null);
+  assert.equal(slashDue("h1", now, "en"), null);
 });
 
 test("a tomorrow word with an hour is that hour tomorrow, in any app language", () => {
   const now = at(18, 22);
-  assert.deepEqual(parseDueQuery("tomorrow 9", now), at(19, 9));
-  assert.deepEqual(parseDueQuery("내일 9시", now), at(19, 9));
-  assert.deepEqual(parseDueQuery("내일9시", now), at(19, 9));
-  assert.deepEqual(parseDueQuery("demain 14:30", now), at(19, 14, 30));
-  assert.deepEqual(parseDueQuery("明日 9時", now), at(19, 9));
-  assert.equal(parseDueQuery("tomorrow", now), null);
-  assert.equal(parseDueQuery("tomorrow 25", now), null);
+  assert.deepEqual(slashDue("tomorrow 9", now, "en"), at(19, 9));
+  assert.deepEqual(slashDue("내일 9시", now, "ko"), at(19, 9));
+  assert.deepEqual(slashDue("내일9시", now, "ko"), at(19, 9));
+  assert.deepEqual(slashDue("demain 14:30", now, "fr"), at(19, 14, 30));
+  assert.deepEqual(slashDue("明日 9時", now, "ja"), at(19, 9));
+  assert.deepEqual(slashDue("tomorrow", now, "en"), at(19, 9));
+  assert.deepEqual(slashDue("tomorrow 25", now, "en"), at(19, 9), "25 is no hour");
+});
+
+const NOW = at(18, 10);
+const tok = (text: string, caret = text.length, dismissed?: number) => {
+  const t = atToken(text, caret, NOW, "ko", dismissed);
+  return t && { phrase: text.slice(t.start, t.end), best: t.parsed.best };
+};
+
+test("an @ at the start or after a space opens a due phrase", () => {
+  assert.deepEqual(tok("@내일 오후 3시"), { phrase: "@내일 오후 3시", best: at(19, 15) });
+  assert.deepEqual(tok("회의 @내일 3시"), { phrase: "@내일 3시", best: at(19, 15) });
+  assert.deepEqual(tok("call @friday 7pm"), { phrase: "@friday 7pm", best: at(18, 19) });
+  assert.deepEqual(tok("@2시간 뒤"), { phrase: "@2시간 뒤", best: at(18, 12) });
+  assert.deepEqual(tok("@friday at 7pm"), { phrase: "@friday at 7pm", best: at(18, 19) });
+});
+
+test("an @ glued to text, or naming no time, stays plain text", () => {
+  assert.equal(tok("mail a@b.com"), null);
+  assert.equal(tok("foo@bar"), null);
+  assert.equal(tok("@다나"), null);
+  assert.equal(tok("@here"), null);
+  assert.equal(tok("@todo"), null);
+  assert.equal(tok("@"), null);
+  assert.equal(tok("@ 내일"), null);
+  assert.equal(tok("@다나 내일"), null, "the first word must name a time");
+});
+
+test("the phrase ends at its last time word and stops growing after two other words", () => {
+  assert.deepEqual(tok("@내일 회의 준비"), { phrase: "@내일", best: at(19, 9) });
+  assert.deepEqual(tok("@내일 회의 준비 3시"), { phrase: "@내일", best: at(19, 9) }, "too far to join");
+  assert.deepEqual(tok("@내일 회의 3시"), { phrase: "@내일 회의 3시", best: at(19, 15) }, "one word between still joins");
+  assert.deepEqual(tok("@내일까지 보내기"), { phrase: "@내일까지", best: at(19, 9) });
+  // Only up to the caret.
+  assert.deepEqual(tok("@내일 3시 회의", 4), { phrase: "@내일", best: at(19, 9) });
+});
+
+test("accepting removes only the phrase, tidying one space", () => {
+  const text = "회의 @내일 준비";
+  const t = atToken(text, text.length, NOW, "ko")!;
+  assert.deepEqual(removeToken(text, t), { text: "회의 준비", caret: 3 });
+});
+
+test("an @ dismissed with Escape does not reopen while its phrase grows", () => {
+  assert.equal(tok("@내일", 3, 0), null);
+  assert.equal(tok("@내일 3시", 6, 0), null);
+  assert.notEqual(tok("x @내일", 5, 0), null, "another @ still opens");
 });
