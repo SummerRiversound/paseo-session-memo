@@ -18,6 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
 import { type MemoItem, type Memos, clearDone, openCount, preview, progress, removeWorkspace } from "../shared/memo-ops";
+import { toolsOnOwnRow } from "./card-layout";
 import { setCardOpen, toggleCard, useCard } from "./card-state";
 import { ClearMenu, OPEN_ACTION } from "./controls";
 import { MemoList, Progress, metrics } from "./memo-list";
@@ -46,6 +47,9 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   const items = (workspaceId && memos?.[workspaceId]) || [];
   const iconPop = usePop(items.length);
   const [toolsWidth, setToolsWidth] = useState(0);
+  const [cardWidth, setCardWidth] = useState(0);
+  // While the red clear choices show, the other controls step aside so the row keeps its width.
+  const [clearing, setClearing] = useState(false);
   // Every fold (pill, shortcut, this header) goes through the card state, so it is caught here once:
   // the cursor goes back to the prompt. Mounting folded, or hiding when the memo empties, is no fold.
   const wasOpen = useRef(open);
@@ -56,6 +60,8 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   if (!workspaceId || !memos || (!items.length && !open)) return null;
   const c = theme.colors;
   const title = items.length ? preview(items) : t("title");
+  const ownRow = toolsOnOwnRow(cardWidth, layout.compact);
+  const armed = open && clearing && items.length > 0;
   const chevron = (
     <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
       <Icon name="ChevronDown" size={15} color={c.foregroundMuted} />
@@ -63,57 +69,76 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   );
   const tools = (
     <>
-      <Progress theme={theme} items={items} />
+      {armed ? null : <Progress theme={theme} items={items} />}
       {open && items.length > 0 ? (
         <ClearMenu
           theme={theme}
           label={t("clearMenu")}
+          onArmed={setClearing}
           choices={[
             ...(progress(items).done > 0 ? [{ label: t("clearDone"), onPress: () => void update((m) => clearDone(m, workspaceId)) }] : []),
             { label: t("clearAll"), danger: true, onPress: () => void update((m) => removeWorkspace(m, workspaceId)) },
           ]}
         />
       ) : null}
-      <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
-        <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
-      </Squish>
-      {/* The keys that fold and unfold this card, as the user has them bound; nothing without a keyboard. */}
-      <Shortcut action={OPEN_ACTION} />
+      {armed ? null : (
+        <>
+          <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
+            <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
+          </Squish>
+          {/* The keys that fold and unfold this card, as the user has them bound; nothing without a keyboard. */}
+          <Shortcut action={OPEN_ACTION} />
+        </>
+      )}
     </>
+  );
+  const foldButton = (
+    <Squish
+      accessibilityRole="button"
+      accessibilityState={{ expanded: true }}
+      accessibilityLabel={t("footer", { text: title })}
+      onPress={() => setCardOpen(agentId, false)}
+      hitSlop={8}
+      style={{ padding: 2, borderRadius: 5 }}
+    >
+      {chevron}
+    </Squish>
   );
   return (
     // The host gives a bare canvas at the chat column width, so the card brings its own inset to line up with messages.
     <Appear style={[cardStyle(theme), { marginTop: 16, marginBottom: 6, marginHorizontal: layout.compact ? 12 : 8, overflow: "hidden" }]}>
       {open ? (
-        <Appear style={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 8 }}>
-          <MemoList
-            theme={theme}
-            workspaceId={workspaceId}
-            items={items}
-            update={update}
-            onInsert={composer ? (text) => (composer.insertText(text), void composer.focus()) : undefined}
-            placeholder={t("sessionPlaceholder")}
-            focusSignal={focus || undefined}
-            firstInset={toolsWidth + 8}
-          />
-          {/* Unfolded, the header would repeat the first line, so its controls sit at that line's end instead. */}
-          <View
-            onLayout={(e) => setToolsWidth(Math.ceil(e.nativeEvent.layout.width))}
-            style={{ position: "absolute", top: 10, right: 14, height: metrics(theme).lh, flexDirection: "row", alignItems: "center", gap: 10 }}
-          >
-            {tools}
-            <Squish
-              accessibilityRole="button"
-              accessibilityState={{ expanded: true }}
-              accessibilityLabel={t("footer", { text: title })}
-              onPress={() => setCardOpen(agentId, false)}
-              hitSlop={8}
-              style={{ padding: 2, borderRadius: 5 }}
-            >
-              {chevron}
-            </Squish>
-          </View>
-        </Appear>
+        <View onLayout={(e) => setCardWidth(Math.round(e.nativeEvent.layout.width))}>
+          <Appear style={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 8 }}>
+            {/* On a narrow card the controls would squeeze the first line, so they get a row of their own. */}
+            {ownRow ? (
+              <View style={{ alignSelf: "flex-end", maxWidth: "100%", marginTop: 4, height: metrics(theme).lh, flexDirection: "row", alignItems: "center", gap: 10 }}>
+                {tools}
+                {foldButton}
+              </View>
+            ) : null}
+            <MemoList
+              theme={theme}
+              workspaceId={workspaceId}
+              items={items}
+              update={update}
+              onInsert={composer ? (text) => (composer.insertText(text), void composer.focus()) : undefined}
+              placeholder={t("sessionPlaceholder")}
+              focusSignal={focus || undefined}
+              firstInset={ownRow ? undefined : toolsWidth + 8}
+            />
+            {/* Unfolded, the header would repeat the first line, so its controls sit at that line's end instead. */}
+            {ownRow ? null : (
+              <View
+                onLayout={(e) => setToolsWidth(Math.ceil(e.nativeEvent.layout.width))}
+                style={{ position: "absolute", top: 10, right: 14, height: metrics(theme).lh, flexDirection: "row", alignItems: "center", gap: 10 }}
+              >
+                {tools}
+                {foldButton}
+              </View>
+            )}
+          </Appear>
+        </View>
       ) : (
         <Squish
           accessibilityRole="button"

@@ -1,8 +1,10 @@
 # Session memo for Paseo
 
-Notes and todos for each Paseo workspace, with inline Markdown, optional due times and reminders. They show above the composer, at the bottom of the chat and in the sidebar.
+**English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Español](README.es.md) | [Português](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md)
 
-![Session memo](assets/session.png)
+Notes and todos for each Paseo workspace, with inline Markdown, optional due times and reminders. They show at the bottom of the chat, open from the Memo button above the composer, and gather in the sidebar.
+
+![The memo card at the bottom of a chat, the Memo button above the composer and memo counts on the sidebar's workspace rows](assets/card.png)
 
 ## Install
 

@@ -383,14 +383,17 @@ function SessionCard({
         <Progress theme={theme} items={all} />
       </View>
       <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} highlight={highlight} />
-      <View style={{ flexDirection: "row", gap: 16, borderTopWidth: 1, borderColor: c.border, paddingTop: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 16, borderTopWidth: 1, borderColor: c.border, paddingTop: 8 }}>
         {!closed && navigation ? (
           <Squish accessibilityRole="link" onPress={() => navigation.openWorkspace({ workspaceId })} hitSlop={8}>
             <Text style={{ color: c.accent, fontSize: sm(theme) }}>{t("openSession")}</Text>
           </Squish>
         ) : null}
         <View style={{ flex: 1 }} />
-        <ConfirmButton theme={theme} label={t("clearMemo")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
+        {/* The button's own padding would pull its text in from the card's right edge, where the progress above ends. */}
+        <View style={{ marginRight: -8 }}>
+          <ConfirmButton theme={theme} label={t("clearMemo")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
+        </View>
       </View>
     </View>
   );
