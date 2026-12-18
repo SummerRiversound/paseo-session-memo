@@ -271,7 +271,8 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
   const line = useLineInput(theme, {
     value: draft,
     onChangeText: setDraft,
-    onSubmit: save,
+    // Enter saves and moves on, to the next line or the add line, as the arrows do.
+    onSubmit: () => (onLineKey?.("down", draft), save()),
     onBlur: save,
     onEscape: () => (setDraft(item.text), end(false)),
     // Backspace hands the draft to the list (merged or dropped there); arrows save it first.
