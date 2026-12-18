@@ -39,13 +39,15 @@ type ClearChoice = { label: string; danger?: boolean; onPress(): void };
 
 /**
  * A muted trash icon; the first press turns it into red choices (e.g. clear done / clear all) and a
- * press on one of them clears. Left alone for 3 s it goes back to the icon.
+ * press on one of them clears. Left alone for 3 s it goes back to the icon. `onArmed` tells the row
+ * around it, so neighbours can step aside while the wider choices show.
  */
-export function ClearMenu({ theme, label, choices }: { theme: PluginTheme; label: string; choices: ClearChoice[] }) {
+export function ClearMenu({ theme, label, choices, onArmed }: { theme: PluginTheme; label: string; choices: ClearChoice[]; onArmed?(armed: boolean): void }) {
   const c = theme.colors;
   const [armed, setArmed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  useEffect(() => onArmed?.(armed), [armed]);
   if (!armed) {
     return (
       <Squish
@@ -63,7 +65,7 @@ export function ClearMenu({ theme, label, choices }: { theme: PluginTheme; label
     );
   }
   return (
-    <View style={{ flexDirection: "row", gap: 4 }}>
+    <View style={{ flexDirection: "row", flexShrink: 1, gap: 4 }}>
       {choices.map((ch) => (
         <Squish
           key={ch.label}
