@@ -10,6 +10,8 @@ export interface MemoItem {
   due?: string;
   /** Notify when `due` arrives; todos only. */
   remind?: boolean;
+  /** Creation time, epoch ms. Lines from before 0.3.0 have none. */
+  at?: number;
 }
 export type Memos = Record<string, MemoItem[]>;
 
@@ -24,10 +26,11 @@ function mapItem(memos: Memos, workspaceId: string, id: string, fn: (i: MemoItem
   return withItems(memos, workspaceId, items);
 }
 
-export function addItem(memos: Memos, workspaceId: string, text: string, id: string, kind: MemoKind): Memos {
+export function addItem(memos: Memos, workspaceId: string, text: string, id: string, kind: MemoKind, at?: number): Memos {
   const trimmed = text.trim();
   if (!trimmed) return memos;
-  return withItems(memos, workspaceId, [...(memos[workspaceId] ?? []), { id, kind, text: trimmed, done: false }]);
+  const item: MemoItem = { id, kind, text: trimmed, done: false, ...(at === undefined ? {} : { at }) };
+  return withItems(memos, workspaceId, [...(memos[workspaceId] ?? []), item]);
 }
 
 export const toggleItem = (memos: Memos, workspaceId: string, id: string) =>

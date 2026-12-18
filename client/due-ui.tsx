@@ -9,7 +9,7 @@ import { bare } from "./styles";
 import { Squish, usePop } from "./motion";
 
 /** Re-renders every `ms` so "passed" labels flip on time. */
-function useNow(ms: number) {
+export function useNow(ms: number) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), ms);

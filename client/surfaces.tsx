@@ -2,30 +2,24 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import {
   type PluginChatFooterItemProps,
   type PluginComposerPillItemProps,
-  type PluginScreenProps,
   type PluginSidebarItemProps,
   type PluginWorkspaceRowBadgeItemProps,
   useAgent,
   useActionHandler,
   useComposers,
-  useWorkspace,
-  useWorkspaces,
 } from "@getpaseo/plugin/client";
 import {
   ComposerPill,
   Icon,
-  Loading,
-  ScrollView,
   SidebarRow,
   WorkspaceRowBadge,
 } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, TextInput as RNTextInput, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Text, View } from "react-native";
 import { type MemoItem, type Memos, clearDone, openCount, preview, progress, removeWorkspace } from "../shared/memo-ops";
 import { setCardOpen, toggleCard, useCard } from "./card-state";
 import { ConfirmButton, OPEN_ACTION } from "./controls";
 import { MemoList, Progress } from "./memo-list";
-import { bare } from "./styles";
 import { Appear, Squish, useEased, usePop } from "./motion";
 import { type T, useT } from "./messages";
 import { useMemos } from "./use-memos";
@@ -179,141 +173,5 @@ export function MemosSidebarItem({ theme, currentScreen, openScreen }: PluginSid
         ) : null
       }
     />
-  );
-}
-
-type Filter = "all" | "todo" | "closed";
-
-export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
-  const { t } = useT();
-  const { status, error, memos, update } = useMemos();
-  const live = useWorkspaces();
-  const liveIds = useMemo(() => new Set(live.map((r) => r.id)), [live]);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
-  const c = theme.colors;
-  if (status === "loading") return <Loading />;
-  if (!memos) {
-    return (
-      <View style={{ flex: 1, padding: 24, backgroundColor: c.surface0 }}>
-        <Text style={{ color: c.statusDanger }}>{t("loadFailed", { error: error ?? "" })}</Text>
-      </View>
-    );
-  }
-  const all = Object.keys(memos);
-  const closedCount = all.filter((id) => !liveIds.has(id)).length;
-  const q = query.trim().toLowerCase();
-  const shown = all.filter((id) => {
-    if (filter === "todo" && !openCount(memos[id])) return false;
-    if (filter === "closed" && liveIds.has(id)) return false;
-    return !q || memos[id].some((i) => i.text.toLowerCase().includes(q));
-  });
-  const chips: [Filter, string][] = [
-    ["all", t("filterAll")],
-    ["todo", t("filterTodo")],
-    ...(closedCount ? ([["closed", t("filterClosed", { count: closedCount })]] as [Filter, string][]) : []),
-  ];
-  const lines = Object.values(memos).reduce((n, items) => n + items.length, 0);
-
-  return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ padding: layout.compact ? 16 : 28, gap: 16 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 200 }}>
-          <Text style={{ color: c.foreground, fontSize: theme.fontSize?.["2xl"] ?? 22, fontWeight: "600" }}>{t("title")}</Text>
-          <Text style={{ color: c.foregroundMuted, fontSize: base(theme) }}>
-            {t("summary", { lines, todos: totalOpen(memos) })}
-          </Text>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 8, backgroundColor: c.surface1, paddingHorizontal: 10, width: layout.compact ? "100%" : 240 }}>
-          <Icon name="Search" size={14} color={c.foregroundMuted} />
-          <RNTextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder={t("search")}
-            placeholderTextColor={c.foregroundMuted}
-            accessibilityLabel={t("search")}
-            style={{ flex: 1, paddingVertical: 7, color: c.foreground, fontSize: base(theme), ...bare }}
-          />
-        </View>
-      </View>
-
-      <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-        {chips.map(([id, label]) => (
-          <Squish
-            key={id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: filter === id }}
-            onPress={() => setFilter(id)}
-            style={{
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 999,
-              borderWidth: 1,
-              borderColor: filter === id ? c.foregroundMuted : c.border,
-              backgroundColor: filter === id ? c.surface2 : "transparent",
-            }}
-          >
-            <Text style={{ color: filter === id ? c.foreground : c.foregroundMuted, fontSize: sm(theme) }}>{label}</Text>
-          </Squish>
-        ))}
-      </View>
-
-      {shown.length === 0 ? (
-        <Appear style={[cardStyle(theme), { padding: 24, alignItems: "center", gap: 8 }]}>
-          <Icon name={ICON} size={22} color={c.foregroundMuted} />
-          <Text style={{ color: c.foregroundMuted, fontSize: base(theme), textAlign: "center" }}>
-            {all.length === 0 ? t("emptyAll") : t("emptyFilter")}
-          </Text>
-        </Appear>
-      ) : (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
-          {shown.map((id, i) => (
-            <Appear key={id} delay={Math.min(i, 10) * 40} style={{ flexBasis: layout.compact ? "100%" : 340, flexGrow: 1 }}>
-              <SessionCard theme={theme} workspaceId={id} items={memos[id]} closed={!liveIds.has(id)} navigation={navigation} update={update} />
-            </Appear>
-          ))}
-        </View>
-      )}
-    </ScrollView>
-  );
-}
-
-function SessionCard({
-  theme,
-  workspaceId,
-  items,
-  closed,
-  navigation,
-  update,
-}: Pick<PluginScreenProps, "theme" | "navigation"> & {
-  workspaceId: string;
-  items: MemoItem[];
-  closed: boolean;
-  update: ReturnType<typeof useMemos>["update"];
-}) {
-  const ws = useWorkspace(workspaceId, (w) => ({ name: w.title ?? w.name, project: w.projectDisplayName }));
-  const { t } = useT();
-  const c = theme.colors;
-  return (
-    <View style={[cardStyle(theme), { padding: 14, gap: 8, opacity: closed ? 0.6 : 1 }]}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontWeight: "600", fontSize: base(theme) }}>
-          {ws?.name ?? t("closedSession")}
-        </Text>
-        {ws?.project ? <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: sm(theme) }}>{ws.project}</Text> : null}
-        <View style={{ flex: 1 }} />
-        <Progress theme={theme} items={items} />
-      </View>
-      <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} />
-      <View style={{ flexDirection: "row", gap: 16, borderTopWidth: 1, borderColor: c.border, paddingTop: 8 }}>
-        {!closed && navigation ? (
-          <Squish accessibilityRole="link" onPress={() => navigation.openWorkspace({ workspaceId })} hitSlop={8}>
-            <Text style={{ color: c.accent, fontSize: sm(theme) }}>{t("openSession")}</Text>
-          </Squish>
-        ) : null}
-        <View style={{ flex: 1 }} />
-        <ConfirmButton theme={theme} label={t("clearMemo")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
-      </View>
-    </View>
   );
 }

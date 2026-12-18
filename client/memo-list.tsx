@@ -1,8 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Linking, Platform, Pressable, Text, TextInput, type TextStyle, View } from "react-native";
 import { parseInline } from "../shared/inline-md";
+import { matchRanges } from "../shared/query";
 import {
   addItem,
   editItem,
@@ -42,14 +43,16 @@ interface ListProps {
   placeholder?: string;
   /** Focuses the add line each time this changes (the panel's open revision). */
   focusSignal?: number;
+  /** Search terms to mark in each line. */
+  highlight?: readonly string[];
 }
 
-export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal }: ListProps) {
+export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal, highlight }: ListProps) {
   return (
     <View>
       {items.map((item, i) => (
         <Appear key={item.id} delay={Math.min(i, 8) * 24}>
-          <Row theme={theme} workspaceId={workspaceId} item={item} update={update} onInsert={onInsert} />
+          <Row theme={theme} workspaceId={workspaceId} item={item} update={update} onInsert={onInsert} highlight={highlight} />
         </Appear>
       ))}
       <AddLine theme={theme} workspaceId={workspaceId} update={update} placeholder={placeholder} focusSignal={focusSignal} />
@@ -57,13 +60,35 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
   );
 }
 
-function Inline({ text, style, theme }: { text: string; style: TextStyle; theme: PluginTheme }) {
+/** A soft amber wash for search matches; falls back to surface2 when the theme colour is not #rrggbb. */
+export function markColor(theme: PluginTheme) {
+  const w = theme.colors.statusWarning;
+  return /^#[0-9a-f]{6}$/i.test(w) ? `${w}33` : theme.colors.surface2;
+}
+
+/** `text` with every match of `terms` marked. */
+export function Marked({ text, terms, theme }: { text: string; terms?: readonly string[]; theme: PluginTheme }): ReactNode {
+  const ranges = terms?.length ? matchRanges(text, terms) : [];
+  if (!ranges.length) return text;
+  const out: ReactNode[] = [];
+  let last = 0;
+  ranges.forEach(([a, b], i) => {
+    if (a > last) out.push(text.slice(last, a));
+    out.push(<Text key={i} style={{ backgroundColor: markColor(theme), color: theme.colors.foreground }}>{text.slice(a, b)}</Text>);
+    last = b;
+  });
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function Inline({ text, style, theme, terms }: { text: string; style: TextStyle; theme: PluginTheme; terms?: readonly string[] }) {
   const c = theme.colors;
+  const mark = (t: string) => <Marked text={t} terms={terms} theme={theme} />;
   return (
     <Text style={style}>
       {parseInline(text).map((r, i) => {
-        if (r.type === "bold") return <Text key={i} style={{ fontWeight: "600" }}>{r.text}</Text>;
-        if (r.type === "italic") return <Text key={i} style={{ fontStyle: "italic" }}>{r.text}</Text>;
+        if (r.type === "bold") return <Text key={i} style={{ fontWeight: "600" }}>{mark(r.text)}</Text>;
+        if (r.type === "italic") return <Text key={i} style={{ fontStyle: "italic" }}>{mark(r.text)}</Text>;
         if (r.type === "code")
           return (
             <Text key={i} style={{ fontFamily: MONO, fontSize: (style.fontSize ?? 14) - 1, backgroundColor: c.border, color: c.foreground }}>
@@ -76,7 +101,7 @@ function Inline({ text, style, theme }: { text: string; style: TextStyle; theme:
               {r.text}
             </Text>
           );
-        return r.text;
+        return <Text key={i}>{mark(r.text)}</Text>;
       })}
     </Text>
   );
@@ -125,7 +150,17 @@ function Action({ theme, icon, label, onPress }: { theme: PluginTheme; icon: str
   );
 }
 
-function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "items" | "placeholder" | "focusSignal"> & { item: MemoItem }) {
+type RowProps = Omit<ListProps, "items" | "placeholder" | "focusSignal"> & {
+  item: MemoItem;
+  /** Shown at the line's end, before the hover actions (the overview's session name). */
+  trailing?: ReactNode;
+  /** Keyboard focus from the overview. */
+  focused?: boolean;
+  /** Starts editing each time this changes. */
+  editSignal?: number;
+};
+
+export function Row({ theme, workspaceId, item, update, onInsert, highlight, trailing, focused, editSignal }: RowProps) {
   const c = theme.colors;
   const { t, locale } = useT();
   const { fs, lh } = metrics(theme);
@@ -139,6 +174,13 @@ function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "it
   const todo = item.kind === "todo";
   const done = todo && item.done;
   const showActions = !web || hover || editing || dueOpen;
+  const firstSignal = useRef(editSignal);
+  useEffect(() => {
+    // Only a new signal starts editing, not one that was already there when the row mounted.
+    if (!editSignal || editSignal === firstSignal.current) return;
+    setDraft(item.text);
+    setEditing(true);
+  }, [editSignal]);
 
   function save() {
     setEditing(false);
@@ -157,7 +199,7 @@ function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "it
             paddingHorizontal: 6,
             marginHorizontal: -6,
             borderRadius: 7,
-            backgroundColor: hover || editing ? c.surface2 : "transparent",
+            backgroundColor: hover || editing || focused ? c.surface2 : "transparent",
           },
           exit.style,
         ]}
@@ -192,6 +234,7 @@ function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "it
               <Inline
                 theme={theme}
                 text={item.text}
+                terms={highlight}
                 style={{
                   color: done ? c.foregroundMuted : c.foreground,
                   fontSize: fs,
@@ -242,6 +285,7 @@ function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "it
           ) : null}
         </View>
 
+        {trailing}
         {/* On web the actions float over the line's end on hover, so hidden ones take no width. */}
         <View
           style={[
@@ -298,7 +342,7 @@ function AddLine({ theme, workspaceId, update, placeholder, focusSignal }: Pick<
     if (!draft.trim()) return;
     const text = draft;
     setDraft("");
-    void update((m) => addItem(m, workspaceId, text, newId(), kind));
+    void update((m) => addItem(m, workspaceId, text, newId(), kind, Date.now()));
   }
   const flip = () => setKindState((k) => (k === "todo" ? "note" : "todo"));
 

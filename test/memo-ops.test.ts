@@ -94,3 +94,14 @@ test("clearing done keeps notes and open todos, and drops the key when nothing i
   assert.deepEqual(clearDone(m, "ws1").ws1.map((i) => i.id), ["n", "b"]);
   assert.equal(clearDone(m, "ws2").ws2, undefined);
 });
+
+test("a new line records its creation time, and edits, toggles, kind and due changes keep it", () => {
+  let m = addItem({}, "ws1", "ship it", "a", "todo", 1234);
+  assert.equal(m.ws1[0].at, 1234);
+  m = editItem(m, "ws1", "a", "ship it now");
+  m = toggleItem(m, "ws1", "a");
+  m = setDue(m, "ws1", "a", "2026-12-17T10:00:00.000Z", true);
+  m = setKind(m, "ws1", "a", "note");
+  m = setKind(m, "ws1", "a", "todo");
+  assert.equal(m.ws1[0].at, 1234);
+});
