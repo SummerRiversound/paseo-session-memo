@@ -6,8 +6,8 @@ import {
   type PluginSidebarItemProps,
   type PluginWorkspaceRowBadgeItemProps,
   useAgent,
+  useActionHandler,
   useWorkspace,
-  useWorkspaceLayout,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
 import {
@@ -21,7 +21,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, TextInput as RNTextInput, Text, View } from "react-native";
 import { type MemoItem, type Memos, openCount, preview, removeWorkspace } from "../shared/memo-ops";
-import { ConfirmButton, toggleMemo } from "./memo-panel";
+import { ConfirmButton, MemoPopover, OPEN_ACTION } from "./memo-popover";
 import { MemoList, Progress } from "./memo-list";
 import { bare } from "./styles";
 import { Appear, Squish, useEased, usePop } from "./motion";
@@ -86,9 +86,10 @@ function pillLabel(t: T, items: readonly MemoItem[] | undefined, justFinished: b
 }
 
 // E: a pill above the composer; always there so the first line can be added from it.
-export function MemoPill({ workspaceId, agentId }: PluginComposerPillItemProps) {
+export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPillItemProps) {
   const { t } = useT();
-  const layout = useWorkspaceLayout(workspaceId ?? "");
+  // The shortcut opens the pill of the agent tab in focus; the pill's handler is live only there.
+  useActionHandler(OPEN_ACTION, () => openPopover(MemoPopover));
   const { memos } = useMemos();
   const items = workspaceId && memos ? memos[workspaceId] : undefined;
   const open = openCount(items);
@@ -106,7 +107,7 @@ export function MemoPill({ workspaceId, agentId }: PluginComposerPillItemProps) 
   }, [open]);
   if (!workspaceId || !agentId || !memos) return null;
   return (
-    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => toggleMemo(layout)} />
+    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => openPopover(MemoPopover)} />
   );
 }
 

@@ -2,7 +2,7 @@ Session memo keeps notes for each workspace: what to remember, or do later, in t
 
 ## Where it shows
 
-- **Memo tab**: the Memo pill above the composer, or ⌘⇧M (Ctrl+Shift+M on Windows and Linux), opens the session's memo in the pane beside the chat with the cursor in the add line; the same keys close it. Type a line and press Enter. Tab, or starting a line with `[ ] `, makes it a todo. Hover a line to edit it, turn it into a note or todo, put its text into the prompt, give it a due time, or delete it. Clear done and Clear all remove lines in one go after a second press. The keys can be changed in Settings → Shortcuts.
+- **Memo pill** above the composer, or ⌘⇧M in a session (Ctrl+Shift+M on Windows and Linux), opens the session's memo over the chat at full size, even when it is empty, with the cursor in the add line; the same keys close it. Type a line and press Enter. Tab, or starting a line with `[ ] `, makes it a todo. Hover a line to edit it, turn it into a note or todo, put its text into the prompt, give it a due time, or delete it. Clear done and Clear all remove lines in one go after a second press. The keys can be changed in Settings → Shortcuts.
 - **Chat card** at the bottom of each conversation shows the memo's first line and todo progress. Press it to unfold the lines.
 - **Session memo** in the sidebar opens every workspace's memo as cards, with search and filters for sessions with todos left and for closed sessions. Each card links to its session. Memos of closed workspaces stay until you delete them.
 - Each workspace row in the sidebar shows how many todos are left.
