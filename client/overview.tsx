@@ -1,8 +1,8 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { type PluginScreenProps, useActionHandler, useActionScope, useAgent, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import { Icon, Loading, ScrollView } from "@getpaseo/plugin/client/ui";
-import { useMemo, useRef, useState } from "react";
-import { Platform, Text, type TextInput, View } from "react-native";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ScrollView as NativeScrollView, Platform, Text, type TextInput, View } from "react-native";
 import { numbering } from "../shared/blocks";
 import { type MemoItem, type Memos, removeWorkspace, toggleItem } from "../shared/memo-ops";
 import type { Overview } from "../shared/memos";
@@ -85,6 +85,9 @@ export function MemosScreen({ theme, layout, navigation, params }: PluginScreenP
   const [menu, setMenu] = useState<{ id: MenuId; anchor: Anchor } | null>(null);
   const [rootW, setRootW] = useState(0);
   const [focus, setFocus] = useState<number | null>(null);
+  const scroller = useRef<NativeScrollView>(null);
+  const content = useRef<View>(null);
+  const viewport = useRef({ y: 0, h: 0 });
   const [editSig, setEditSig] = useState<{ id: string; n: number } | null>(null);
 
   const ov = prefs.overview;
@@ -118,6 +121,17 @@ export function MemosScreen({ theme, layout, navigation, params }: PluginScreenP
     );
   }
 
+  // Keeps the row the keys moved to inside the visible part of the list.
+  function reveal(node: View | null) {
+    const box = content.current;
+    if (!node || !box) return;
+    node.measureLayout(box, (_x, y, _w, h) => {
+      const { y: top, h: height } = viewport.current;
+      if (y < top) scroller.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+      else if (y + h > top + height) scroller.current?.scrollTo({ y: y + h - height + 16, animated: true });
+    }, () => {});
+  }
+
   const compact = layout.compact;
   const defs = [...builtInViews(t), ...prefs.views.map((v) => ({ ...v, user: true }))];
   const title = selectedView(defs, ov.query)?.name ?? t("title");
@@ -142,7 +156,15 @@ export function MemosScreen({ theme, layout, navigation, params }: PluginScreenP
     >
       <Side theme={theme} compact={compact} all={all} now={now} query={ov.query} views={prefs.views} onQuery={setQuery} setViews={prefs.setViews} />
       <View style={{ flex: 1 }}>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: compact ? 16 : 28, gap: 14 }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={scroller}
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={32}
+          onScroll={(e) => (viewport.current.y = e.nativeEvent.contentOffset.y)}
+          onLayout={(e) => (viewport.current.h = e.nativeEvent.layout.height)}
+        >
+          <View ref={content} collapsable={false} style={{ padding: compact ? 16 : 28, gap: 14 }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 10 }}>
             <View style={{ flex: 1, minWidth: 180 }}>
               {params.agentId && navigation ? <BackLink theme={theme} agentId={params.agentId} onPress={() => navigation.openAgent({ agentId: params.agentId! })} /> : null}
@@ -170,7 +192,9 @@ export function MemosScreen({ theme, layout, navigation, params }: PluginScreenP
             focusId={current?.item.id}
             editSig={editSig}
             onClear={() => setQuery("")}
+            reveal={reveal}
           />
+          </View>
         </ScrollView>
         {web && !compact ? (
           <Text style={{ color: c.foregroundMuted, fontSize: sm(theme), paddingHorizontal: 28, paddingVertical: 10 }}>{t("keysHint")}</Text>
@@ -198,10 +222,15 @@ interface ResultsProps extends Pick<PluginScreenProps, "theme" | "navigation"> {
   focusId?: string;
   editSig: { id: string; n: number } | null;
   onClear(): void;
+  reveal(node: View | null): void;
 }
+
+const CARD = 340;
+const GAP = 14;
 
 function Results(p: ResultsProps) {
   const { t, locale } = useT();
+  const [width, setWidth] = useState(0);
   const { theme, groups, memos, ov } = p;
   const c = theme.colors;
   if (groups.length === 0) {
@@ -221,10 +250,13 @@ function Results(p: ResultsProps) {
   const label = (g: LineGroup) => groupLabel(t, locale, ov.group, g.key, (id) => p.info.get(id)?.name || t("closedSession"));
 
   if (ov.layout === "cards") {
+    // Same width for every card, so a lone card on the last row does not stretch across it.
+    const cols = Math.max(1, Math.floor((width + GAP) / (CARD + GAP)));
+    const cardW = p.compact || !width || cols === 1 ? "100%" : (width - GAP * (cols - 1)) / cols;
     return (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
+      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP }}>
         {groups.map((g, i) => (
-          <Appear key={g.key} delay={Math.min(i, 10) * 40} style={{ flexBasis: p.compact ? "100%" : 340, flexGrow: 1 }}>
+          <Appear key={g.key} delay={Math.min(i, 10) * 40} style={{ width: cardW }}>
             {ov.group === "session" ? (
               <SessionCard
                 theme={theme}
@@ -268,24 +300,37 @@ function GroupHeader({ theme, label, count }: { theme: PluginTheme; label: strin
   );
 }
 
-function LineRows({ theme, lines, update, terms, navigation, focusId, editSig }: ResultsProps & { lines: Line[] }) {
+function Revealed({ active, reveal, children }: { active: boolean; reveal(node: View | null): void; children: ReactNode }) {
+  const ref = useRef<View>(null);
+  useEffect(() => {
+    if (active) reveal(ref.current);
+  }, [active]);
+  return (
+    <View ref={ref} collapsable={false}>
+      {children}
+    </View>
+  );
+}
+
+function LineRows({ theme, lines, update, terms, navigation, focusId, editSig, reveal }: ResultsProps & { lines: Line[] }) {
   const { t } = useT();
   const numbers = numbering(lines.map((l) => l.item));
   return (
     <View>
       {lines.map((l, i) => (
-        <Row
-          number={numbers[i]}
-          key={`${l.workspaceId}:${l.item.id}`}
-          theme={theme}
-          workspaceId={l.workspaceId}
-          item={l.item}
-          update={update}
-          highlight={terms}
-          focused={l.item.id === focusId}
-          editSignal={editSig?.id === l.item.id ? editSig.n : undefined}
-          trailing={<SessionLink theme={theme} line={l} terms={terms} navigation={navigation} t={t} />}
-        />
+        <Revealed key={`${l.workspaceId}:${l.item.id}`} active={l.item.id === focusId} reveal={reveal}>
+          <Row
+            number={numbers[i]}
+            theme={theme}
+            workspaceId={l.workspaceId}
+            item={l.item}
+            update={update}
+            highlight={terms}
+            focused={l.item.id === focusId}
+            editSignal={editSig?.id === l.item.id ? editSig.n : undefined}
+            trailing={<SessionLink theme={theme} line={l} terms={terms} navigation={navigation} t={t} />}
+          />
+        </Revealed>
       ))}
     </View>
   );
