@@ -20,8 +20,9 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, TextInput as RNTextInput, Text, View } from "react-native";
-import { type MemoItem, type Memos, openCount, preview, removeWorkspace } from "../shared/memo-ops";
-import { ConfirmButton, MemoPopover, OPEN_ACTION } from "./memo-popover";
+import { type MemoItem, type Memos, clearDone, openCount, preview, progress, removeWorkspace } from "../shared/memo-ops";
+import { setCardOpen, toggleCard, useCard } from "./card-state";
+import { ConfirmButton, OPEN_ACTION } from "./controls";
 import { MemoList, Progress } from "./memo-list";
 import { bare } from "./styles";
 import { Appear, Squish, useEased, usePop } from "./motion";
@@ -37,30 +38,34 @@ function cardStyle(theme: PluginTheme) {
 }
 
 // D: one collapsed line at the bottom of each chat while the session has memos; press to unfold.
-export function MemoFooter({ agentId, theme, layout }: PluginChatFooterItemProps) {
+// The Memo pill and the shortcut unfold it too, also when the memo is still empty.
+export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFooterItemProps) {
   const { t } = useT();
   const workspaceId = useAgent(agentId, (a) => a.workspaceId);
   const { memos, update } = useMemos();
-  const [open, setOpen] = useState(false);
+  const focus = useCard(agentId);
+  const open = focus !== undefined;
   const turn = useEased(open ? 1 : 0, 200);
-  const items = workspaceId && memos ? memos[workspaceId] : undefined;
-  const iconPop = usePop(items?.length ?? 0);
-  if (!workspaceId || !items?.length) return null;
+  const items = (workspaceId && memos?.[workspaceId]) || [];
+  const iconPop = usePop(items.length);
+  if (!workspaceId || !memos || (!items.length && !open)) return null;
   const c = theme.colors;
+  const sm_ = sm(theme);
+  const title = items.length ? preview(items) : t("title");
   return (
     <Appear style={[cardStyle(theme), { marginTop: 10, marginHorizontal: layout.compact ? 12 : 0, overflow: "hidden" }]}>
       <Squish
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={t("footer", { text: preview(items) })}
-        onPress={() => setOpen((v) => !v)}
+        accessibilityLabel={t("footer", { text: title })}
+        onPress={() => setCardOpen(agentId, !open)}
         style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
       >
         <Animated.View style={{ transform: [{ scale: iconPop }] }}>
           <Icon name={ICON} size={15} color={c.statusWarning} />
         </Animated.View>
         <Text numberOfLines={1} style={{ flex: 1, color: c.foreground, fontSize: base(theme), fontWeight: "500" }}>
-          {preview(items)}
+          {title}
         </Text>
         <Progress theme={theme} items={items} />
         <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
@@ -69,7 +74,26 @@ export function MemoFooter({ agentId, theme, layout }: PluginChatFooterItemProps
       </Squish>
       {open ? (
         <Appear style={{ paddingHorizontal: 14, paddingBottom: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 6 }}>
-          <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} />
+          <MemoList
+            theme={theme}
+            workspaceId={workspaceId}
+            items={items}
+            update={update}
+            placeholder={t("sessionPlaceholder")}
+            focusSignal={focus || undefined}
+          />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 }}>
+            <Squish accessibilityRole="link" onPress={() => openScreen({ screenId: "memos" })} hitSlop={6}>
+              <Text style={{ color: c.foregroundMuted, fontSize: sm_ }}>{t("overview")}</Text>
+            </Squish>
+            <View style={{ flex: 1 }} />
+            {progress(items).done > 0 ? (
+              <ConfirmButton theme={theme} label={t("clearDone")} confirm={t("confirmClear")} onConfirm={() => void update((m) => clearDone(m, workspaceId))} />
+            ) : null}
+            {items.length > 0 ? (
+              <ConfirmButton theme={theme} label={t("clearAll")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
+            ) : null}
+          </View>
         </Appear>
       ) : null}
     </Appear>
@@ -85,11 +109,11 @@ function pillLabel(t: T, items: readonly MemoItem[] | undefined, justFinished: b
   return t("pillPreview", { text: p.length > 14 ? `${p.slice(0, 14)}…` : p });
 }
 
-// E: a pill above the composer; always there so the first line can be added from it.
-export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPillItemProps) {
+// E: a pill above the composer; always there so the first line can be added from the card it unfolds.
+export function MemoPill({ workspaceId, agentId }: PluginComposerPillItemProps) {
   const { t } = useT();
-  // The shortcut opens the pill of the agent tab in focus; the pill's handler is live only there.
-  useActionHandler(OPEN_ACTION, () => openPopover(MemoPopover));
+  // The shortcut unfolds the chat card of the agent tab in focus; the pill's handler is live only there.
+  useActionHandler(OPEN_ACTION, () => void (agentId && toggleCard(agentId)));
   const { memos } = useMemos();
   const items = workspaceId && memos ? memos[workspaceId] : undefined;
   const open = openCount(items);
@@ -107,7 +131,7 @@ export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPi
   }, [open]);
   if (!workspaceId || !agentId || !memos) return null;
   return (
-    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => openPopover(MemoPopover)} />
+    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => toggleCard(agentId)} />
   );
 }
 
