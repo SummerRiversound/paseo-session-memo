@@ -46,7 +46,6 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   const iconPop = usePop(items.length);
   if (!workspaceId || !memos || (!items.length && !open)) return null;
   const c = theme.colors;
-  const sm_ = sm(theme);
   const title = items.length ? preview(items) : t("title");
   return (
     // The host gives a bare canvas at the chat column width, so the card brings its own inset to line up with messages.
@@ -65,6 +64,9 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
           {title}
         </Text>
         <Progress theme={theme} items={items} />
+        <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos" })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
+          <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
+        </Squish>
         <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
           <Icon name="ChevronDown" size={15} color={c.foregroundMuted} />
         </Animated.View>
@@ -80,18 +82,14 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
             placeholder={t("sessionPlaceholder")}
             focusSignal={focus || undefined}
           />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 }}>
-            <Squish accessibilityRole="link" onPress={() => openScreen({ screenId: "memos" })} hitSlop={6}>
-              <Text style={{ color: c.foregroundMuted, fontSize: sm_ }}>{t("overview")}</Text>
-            </Squish>
-            <View style={{ flex: 1 }} />
-            {progress(items).done > 0 ? (
+          {items.length > 0 ? (
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, marginTop: 6 }}>
+              {progress(items).done > 0 ? (
               <ConfirmButton theme={theme} label={t("clearDone")} confirm={t("confirmClear")} onConfirm={() => void update((m) => clearDone(m, workspaceId))} />
             ) : null}
-            {items.length > 0 ? (
               <ConfirmButton theme={theme} label={t("clearAll")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
-            ) : null}
-          </View>
+            </View>
+          ) : null}
         </Appear>
       ) : null}
     </Appear>
