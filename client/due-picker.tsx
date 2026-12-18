@@ -1,14 +1,28 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Switch, Text, TextInput, View } from "react-native";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { MemoItem } from "../shared/memo-ops";
 import { parseWhenAI } from "../shared/rpc";
 import { parseWhen, type Suggestion, suggestions } from "../shared/when";
 import { useNow } from "./due-ui";
 import { useT } from "./messages";
-import { Appear } from "./motion";
+import { useMotion } from "./motion";
+import { place, type Rect, type Side } from "./place";
 import { bare } from "./styles";
 
 const web = Platform.OS === "web";
@@ -42,7 +56,9 @@ interface Option {
   at?: Date;
   /** Read by AI: marked so. */
   ai?: boolean;
-  /** Instead of setting a time (the calendar row). */
+  /** Muted label (Clear due). */
+  quiet?: boolean;
+  /** Instead of setting a time (the calendar and clear rows). */
   run?(): void;
 }
 
@@ -67,10 +83,19 @@ function relative(d: Date, now: Date, locale: string) {
   return a < 60 ? f.format(mins, "minute") : a < 48 * 60 ? f.format(Math.round(mins / 60), "hour") : f.format(Math.round(mins / 1440), "day");
 }
 
-/** Pick the due time of a line: words typed in any app language, suggestions, a month calendar, and the reminder. */
+const WIDTH = 264;
+const shadow = web
+  ? { boxShadow: "0 12px 32px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.35)" }
+  : { shadowColor: "black", shadowOpacity: 0.45, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 12 };
+
+/**
+ * Pick the due time of a line: words typed in any app language, suggestions, a month calendar, and the reminder.
+ * Floats over the chat next to `anchor` (below it when there is room, else above); pressing outside or Esc closes it.
+ */
 export function DuePicker({
   theme,
   workspaceId,
+  anchor,
   value,
   onSet,
   onClear,
@@ -79,6 +104,8 @@ export function DuePicker({
   theme: PluginTheme;
   /** Where an "Ask AI" agent runs. */
   workspaceId: string;
+  /** The line the picker belongs to: it opens beside it without covering it, aligned to its left edge. */
+  anchor: RefObject<View | null>;
   /** The line's current due and reminder, when it has one. */
   value?: Pick<MemoItem, "due" | "remind" | "remindBefore">;
   onSet(choice: DueChoice): void;
@@ -90,18 +117,47 @@ export function DuePicker({
   const { t, locale } = useT();
   const now = useNow(30_000);
   const sm = theme.fontSize?.sm ?? 12;
-  const base = (theme.fontSize?.base ?? 14) + 1;
   const [text, setText] = useState("");
   const [hi, setHi] = useState(0);
   const [cal, setCal] = useState(false);
+  const [beforeOpen, setBeforeOpen] = useState(false);
   const current = value?.due ? new Date(value.due) : null;
   // A new due reminds by default; an existing one keeps its setting.
   const [remind, setRemind] = useState(current ? !!value?.remind : true);
   const [before, setBefore] = useState(value?.remindBefore ?? 0);
 
+  // Placement: the anchor's rect in the window and the panel's height; hidden until both are known.
+  const win = useWindowDimensions();
+  const [rect, setRect] = useState<Rect | null>(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    anchor.current?.measureInWindow((x, y, width, h) => setRect({ x, y, width, height: h }));
+  }, [anchor, win.width, win.height]);
+  const width = Math.min(WIDTH, win.width - 16);
+  // The first side sticks while it fits, so typing (a shorter list) does not flip the panel across the line.
+  const side = useRef<Side | undefined>(undefined);
+  const pos = rect && height ? place(rect, { width, height }, win, side.current) : null;
+  if (pos) side.current = pos.side;
+
+  // Entrance: a short fade and 4px rise, none under Reduce Motion or Animation Off.
+  const { still } = useMotion();
+  const enter = useRef(new Animated.Value(still ? 1 : 0)).current;
+  const shown = !!pos;
+  useEffect(() => {
+    if (!shown) return;
+    if (still) return enter.setValue(1);
+    Animated.timing(enter, { toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: !web }).start();
+  }, [shown, still]);
+
   const time = (d: Date) => d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
   const md = (d: Date) => d.toLocaleDateString(locale, { month: "short", day: "numeric" });
   const sameDay = (d: Date) => d.toDateString() === now.toDateString();
+  // Same day: the time; within the week: short weekday and time; later: short date and time.
+  const short = (d: Date) =>
+    sameDay(d)
+      ? time(d)
+      : `${d.getTime() - now.getTime() < 6 * 86_400_000 ? d.toLocaleDateString(locale, { weekday: "short" }) : md(d)} ${time(d)}`;
+  const full = (d: Date) => `${d.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" })} ${time(d)}`;
   const parsed = text.trim() ? parseWhen(text, now, locale) : null;
 
   // Words the rules miss can be read by a background agent: only on request, one at a time, and
@@ -129,6 +185,7 @@ export function DuePicker({
     if (alive.current) setAsking(null);
   }
   const best = parsed?.best ?? aiAt;
+  const thinking = !!parsed && asking === key;
 
   const set = (due: Date) => onSet({ due, remind, remindBefore: remind ? before : 0 });
   const options: Option[] = parsed
@@ -137,23 +194,18 @@ export function DuePicker({
         ? []
         : [{ id: "ai", icon: "Sparkles", label: t("askAi"), run: () => void ask() }]
       : (best ? [best, ...(parsed.alternatives ?? [])] : []).map((d, i) => ({
-        id: String(d.getTime()),
-        icon: i === 0 ? "CornerDownLeft" : "Clock",
-        label: `${d.toLocaleDateString(locale, { weekday: "long" })} ${time(d)}`,
-        right: [md(d), relative(d, now, locale)].filter(Boolean).join(" · "),
-        at: d,
-        ai: !!aiAt,
-      }))
+          id: String(d.getTime()),
+          icon: i === 0 ? "CornerDownLeft" : "Clock",
+          label: full(d),
+          right: relative(d, now, locale),
+          at: d,
+          ai: !!aiAt,
+        }))
     : [
         ...(current ? [{ id: "current", icon: "Check", label: `${md(current)} ${time(current)}`, right: relative(current, now, locale), at: current }] : []),
-        ...suggestions(now).map(({ key, at }) => ({
-          id: key,
-          icon: SUGGESTION[key][0],
-          label: t(SUGGESTION[key][1]),
-          right: sameDay(at) ? time(at) : `${md(at)} ${time(at)}`,
-          at,
-        })),
+        ...suggestions(now).map(({ key, at }) => ({ id: key, icon: SUGGESTION[key][0], label: t(SUGGESTION[key][1]), right: short(at), at })),
         { id: "calendar", icon: "Calendar", label: t("dueCalendar"), run: () => setCal((v) => !v) },
+        ...(onClear ? [{ id: "clear", icon: "X", label: t("slashClearDue"), quiet: true, run: onClear }] : []),
       ];
   const hiAt = Math.min(hi, Math.max(0, options.length - 1));
   const choose = (o: Option | undefined) => (o?.at ? set(o.at) : o?.run?.());
@@ -168,163 +220,185 @@ export function DuePicker({
     }
     if (i < text.length) runs.push([text.slice(i), false]);
   }
-  const lineHeight = Math.round(base * 1.4);
-  const field = { fontSize: base, lineHeight, height: lineHeight, color: c.foreground };
+  const lineHeight = Math.round((sm + 1) * 1.45);
+  const field = { fontSize: sm + 1, lineHeight, height: lineHeight, color: c.foreground };
   const divider = { borderTopWidth: 1, borderTopColor: c.border };
+  const row = { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 28, paddingHorizontal: 8, borderRadius: 6 } as const;
+  const beforeLabel = t(BEFORE.find(([m]) => m === before)?.[1] ?? "remindAtTime");
 
   return (
-    <Appear
-      style={{ marginTop: 6, marginBottom: 4, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, minHeight: 44 }}>
-        <Icon name="AlarmClock" size={14} color={c.foregroundMuted} />
-        <View style={{ flex: 1, justifyContent: "center" }}>
-          {/* Recognised words are tinted by a copy of the text behind the field: a TextInput cannot style parts of its value. */}
-          {runs.some(([, hit]) => hit) ? (
-            <Text pointerEvents="none" numberOfLines={1} style={{ position: "absolute", left: 0, right: 0, ...field, color: "transparent" }}>
-              {runs.map(([s, hit], i) => (
-                <Text key={i} style={hit ? { backgroundColor: tint(c.accent, 0.22), borderRadius: 4 } : undefined}>
-                  {s}
-                </Text>
-              ))}
+    <Modal transparent visible onRequestClose={onClose}>
+      <Pressable accessibilityLabel={t("pickerClose")} onPress={onClose} style={StyleSheet.absoluteFill} />
+      <Animated.View
+        onLayout={(e) => setHeight(Math.round(e.nativeEvent.layout.height))}
+        style={[
+          {
+            position: "absolute",
+            left: pos?.left ?? 0,
+            top: pos?.top ?? 0,
+            width,
+            backgroundColor: c.surface1,
+            borderWidth: 1,
+            borderColor: c.border,
+            borderRadius: 10,
+            overflow: "hidden",
+            opacity: pos ? enter : 0,
+            transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }],
+          },
+          shadow,
+        ]}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, minHeight: 36 }}>
+          <Icon name="AlarmClock" size={13} color={c.foregroundMuted} />
+          <View style={{ flex: 1, justifyContent: "center" }}>
+            {/* Recognised words are tinted by a copy of the text behind the field: a TextInput cannot style parts of its value. */}
+            {runs.some(([, hit]) => hit) ? (
+              <Text pointerEvents="none" numberOfLines={1} style={{ position: "absolute", left: 0, right: 0, ...field, color: "transparent" }}>
+                {runs.map(([s, hit], i) => (
+                  <Text key={i} style={hit ? { backgroundColor: tint(c.accent, 0.22), borderRadius: 4 } : undefined}>
+                    {s}
+                  </Text>
+                ))}
+              </Text>
+            ) : null}
+            <TextInput
+              value={text}
+              onChangeText={(v) => {
+                setText(v);
+                setHi(0);
+              }}
+              autoFocus
+              spellCheck={false}
+              autoCorrect={false}
+              placeholder={t("whenPlaceholder")}
+              placeholderTextColor={c.foregroundMuted}
+              accessibilityLabel={t("due")}
+              submitBehavior="submit"
+              onSubmitEditing={() => choose(options[hiAt])}
+              onKeyPress={(e) => {
+                const k = e.nativeEvent as unknown as KeyEvent;
+                // keyCode 229: an IME (Korean, Japanese…) is still composing.
+                if (k.isComposing || k.keyCode === 229) return;
+                if (k.key === "ArrowDown" || k.key === "ArrowUp") {
+                  e.preventDefault();
+                  const n = options.length || 1;
+                  return setHi((hiAt + (k.key === "ArrowDown" ? 1 : -1) + n) % n);
+                }
+                if (k.key === "Escape") return e.preventDefault(), onClose();
+              }}
+              style={[bare, field]}
+            />
+          </View>
+          {thinking ? (
+            <ActivityIndicator size="small" color={c.foregroundMuted} />
+          ) : parsed && best ? (
+            <Text numberOfLines={1} style={{ flexShrink: 1, maxWidth: "55%", color: c.foregroundMuted, fontSize: sm - 1, fontVariant: ["tabular-nums"] }}>
+              {full(best)}
             </Text>
           ) : null}
-          <TextInput
-            value={text}
-            onChangeText={(v) => {
-              setText(v);
-              setHi(0);
+        </View>
+
+        {parsed && !best && !thinking ? (
+          <Text numberOfLines={1} style={[divider, { color: c.foregroundMuted, fontSize: sm, lineHeight: 27, paddingHorizontal: 12 }]}>
+            {answered ? t("aiFailed") : t("whenNone")}
+          </Text>
+        ) : null}
+
+        {options.length ? (
+          <View accessibilityRole="menu" style={[divider, { padding: 4 }]}>
+            {options.map((o, i) => (
+              <Pressable
+                key={o.id}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: i === hiAt }}
+                onPress={() => choose(o)}
+                onHoverIn={() => setHi(i)}
+                style={[row, { backgroundColor: i === hiAt ? c.surface2 : "transparent" }]}
+              >
+                <Icon name={o.icon} size={13} color={c.foregroundMuted} />
+                <Text numberOfLines={1} style={{ flexShrink: 1, color: o.quiet ? c.foregroundMuted : c.foreground, fontSize: sm + 1 }}>
+                  {o.label}
+                </Text>
+                {o.ai ? <AiBadge theme={theme} /> : null}
+                <View style={{ flex: 1 }} />
+                {o.right ? (
+                  <Text numberOfLines={1} style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: sm, fontVariant: ["tabular-nums"] }}>
+                    {o.right}
+                  </Text>
+                ) : null}
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        {cal && !parsed ? (
+          <Month
+            theme={theme}
+            now={now}
+            selected={current}
+            onPick={(day) => {
+              // The day at the current due's clock, else 9:00; today's past hours become an hour from now.
+              const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), current?.getHours() ?? 9, current?.getMinutes() ?? 0);
+              set(at.getTime() > now.getTime() ? at : new Date(Math.floor(now.getTime() / 60_000) * 60_000 + 3_600_000));
             }}
-            autoFocus
-            spellCheck={false}
-            autoCorrect={false}
-            placeholder={t("whenPlaceholder")}
-            placeholderTextColor={c.foregroundMuted}
-            accessibilityLabel={t("due")}
-            submitBehavior="submit"
-            onSubmitEditing={() => choose(options[hiAt])}
-            onKeyPress={(e) => {
-              const k = e.nativeEvent as unknown as KeyEvent;
-              // keyCode 229: an IME (Korean, Japanese…) is still composing.
-              if (k.isComposing || k.keyCode === 229) return;
-              if (k.key === "ArrowDown" || k.key === "ArrowUp") {
-                e.preventDefault();
-                const n = options.length || 1;
-                return setHi((hiAt + (k.key === "ArrowDown" ? 1 : -1) + n) % n);
-              }
-              if (k.key === "Escape") return e.preventDefault(), onClose();
-            }}
-            style={[bare, field]}
           />
-        </View>
-        {web ? (
-          <Text style={{ color: c.foregroundMuted, fontSize: sm - 2, borderWidth: 1, borderColor: c.border, borderRadius: 4, paddingHorizontal: 4 }}>
-            {t("whenHint")}
+        ) : null}
+
+        <View style={[divider, { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, minHeight: 34 }]}>
+          <Switch
+            value={remind}
+            onValueChange={setRemind}
+            accessibilityLabel={t("remind")}
+            trackColor={{ false: c.border, true: c.statusWarning }}
+            thumbColor={c.surface0}
+            {...(web ? ({ activeThumbColor: c.surface0 } as object) : {})}
+          />
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: sm }}>
+            {t("remind")}
           </Text>
-        ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel={t("pickerClose")} onPress={onClose} hitSlop={6} style={{ padding: 8 }}>
-            <Icon name="X" size={14} color={c.foregroundMuted} />
+          <View style={{ flex: 1 }} />
+          <Pressable
+            accessibilityRole="button"
+            aria-expanded={beforeOpen}
+            onPress={() => setBeforeOpen((v) => !v)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              height: 22,
+              paddingHorizontal: 7,
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: c.border,
+              opacity: remind ? 1 : 0.5,
+            }}
+          >
+            <Text numberOfLines={1} style={{ color: c.foreground, fontSize: sm - 0.5 }}>
+              {beforeLabel}
+            </Text>
+            <Icon name={beforeOpen ? "ChevronUp" : "ChevronDown"} size={12} color={c.foregroundMuted} />
           </Pressable>
-        )}
-      </View>
-
-      {parsed && best ? (
-        <View style={[divider, { flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 10, paddingHorizontal: 14, paddingVertical: 11 }]}>
-          <Text style={{ color: c.foreground, fontSize: base + 2, fontWeight: "600" }}>
-            {`${best.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" })} ${time(best)}`}
-          </Text>
-          <Text style={{ color: c.foregroundMuted, fontSize: sm }}>{relative(best, now, locale)}</Text>
-          {aiAt ? <AiBadge theme={theme} /> : null}
         </View>
-      ) : asking === key && parsed ? (
-        <View style={[divider, { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 11 }]}>
-          <ActivityIndicator size="small" color={c.foregroundMuted} />
-          <Text style={{ color: c.foregroundMuted, fontSize: sm }}>{t("aiThinking")}</Text>
-        </View>
-      ) : parsed ? (
-        <Text style={[divider, { color: c.foregroundMuted, fontSize: sm, paddingHorizontal: 14, paddingVertical: 11 }]}>{answered ? t("aiFailed") : t("whenNone")}</Text>
-      ) : null}
-
-      {options.length ? (
-        <View accessibilityRole="menu" style={[divider, { padding: 6 }]}>
-          {options.map((o, i) => (
-            <Pressable
-              key={o.id}
-              accessibilityRole="menuitem"
-              accessibilityState={{ selected: i === hiAt }}
-              onPress={() => choose(o)}
-              onHoverIn={() => setHi(i)}
-              style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 34, paddingHorizontal: 9, borderRadius: 7, backgroundColor: i === hiAt ? c.surface2 : "transparent" }}
-            >
-              <Icon name={o.icon} size={14} color={c.foregroundMuted} />
-              <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: sm + 1 }}>
-                {o.label}
-              </Text>
-              {o.ai ? <AiBadge theme={theme} /> : null}
-              <View style={{ flex: 1 }} />
-              {o.right ? <Text style={{ color: c.foregroundMuted, fontSize: sm, fontVariant: ["tabular-nums"] }}>{o.right}</Text> : null}
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
-      {cal && !parsed ? (
-        <Month
-          theme={theme}
-          now={now}
-          selected={current}
-          onPick={(day) => {
-            // The day at the current due's clock, else 9:00; today's past hours become an hour from now.
-            const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), current?.getHours() ?? 9, current?.getMinutes() ?? 0);
-            set(at.getTime() > now.getTime() ? at : new Date(Math.floor(now.getTime() / 60_000) * 60_000 + 3_600_000));
-          }}
-        />
-      ) : null}
-
-      <View style={[divider, { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10, paddingHorizontal: 14, paddingVertical: 8 }]}>
-        <Switch
-          value={remind}
-          onValueChange={setRemind}
-          accessibilityLabel={t("remind")}
-          trackColor={{ false: c.border, true: c.statusWarning }}
-          thumbColor={c.surface0}
-          {...(web ? ({ activeThumbColor: c.surface0 } as object) : {})}
-        />
-        <Text style={{ color: c.foreground, fontSize: sm + 1 }}>{t("remind")}</Text>
-        <View style={{ flexDirection: "row", marginLeft: "auto", padding: 2, borderRadius: 8, backgroundColor: c.surface2, opacity: remind ? 1 : 0.5 }}>
-          {BEFORE.map(([mins, key]) => {
-            const on = remind && before === mins;
-            return (
+        {beforeOpen ? (
+          <View accessibilityRole="menu" style={{ paddingHorizontal: 4, paddingBottom: 4 }}>
+            {BEFORE.map(([mins, k]) => (
               <Pressable
                 key={mins}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                onPress={() => (setBefore(mins), setRemind(true))}
-                style={{ minHeight: 32, justifyContent: "center", paddingHorizontal: 9, borderRadius: 6, backgroundColor: on ? c.surface1 : "transparent" }}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: before === mins }}
+                onPress={() => (setBefore(mins), setRemind(true), setBeforeOpen(false))}
+                style={({ pressed }) => [row, { backgroundColor: pressed ? c.surface2 : "transparent" }]}
               >
-                <Text style={{ color: on ? c.foreground : c.foregroundMuted, fontSize: sm }}>{t(key)}</Text>
+                <View style={{ width: 13 }}>{before === mins ? <Icon name="Check" size={13} color={c.foreground} /> : null}</View>
+                <Text numberOfLines={1} style={{ color: c.foreground, fontSize: sm + 1 }}>
+                  {t(k)}
+                </Text>
               </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      <View style={[divider, { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, minHeight: 34 }]}>
-        {web ? (
-          <>
-            <Hint theme={theme}>{`↑↓ ${t("pickerChoose")}`}</Hint>
-            <Hint theme={theme}>{`↵ ${t("pickerSet")}`}</Hint>
-            <Hint theme={theme}>{`Esc ${t("pickerClose")}`}</Hint>
-          </>
+            ))}
+          </View>
         ) : null}
-        <View style={{ flex: 1 }} />
-        {onClear ? (
-          <Pressable accessibilityRole="button" onPress={onClear} hitSlop={6} style={{ minHeight: 32, justifyContent: "center" }}>
-            <Text style={{ color: c.foregroundMuted, fontSize: sm - 1 }}>{t("slashClearDue")}</Text>
-          </Pressable>
-        ) : null}
-      </View>
-    </Appear>
+      </Animated.View>
+    </Modal>
   );
 }
 
@@ -345,10 +419,6 @@ const AiBadge = ({ theme }: { theme: PluginTheme }) => (
   </Text>
 );
 
-const Hint = ({ theme, children }: { theme: PluginTheme; children: ReactNode }) => (
-  <Text style={{ color: theme.colors.foregroundMuted, fontSize: (theme.fontSize?.sm ?? 12) - 1 }}>{children}</Text>
-);
-
 /** A compact month: past days are muted, today is outlined, the line's due day is filled. */
 function Month({ theme, now, selected, onPick }: { theme: PluginTheme; now: Date; selected: Date | null; onPick(day: Date): void }) {
   const c = theme.colors;
@@ -363,24 +433,24 @@ function Month({ theme, now, selected, onPick }: { theme: PluginTheme; now: Date
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const same = (a: Date | null, b: Date) => !!a && a.toDateString() === b.toDateString();
   const step = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
-  const cell = { width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 7 } as const;
+  const cell = { width: 26, height: 26, alignItems: "center", justifyContent: "center", borderRadius: 6 } as const;
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: 14, paddingVertical: 8, alignItems: "center" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", width: 7 * 34 }}>
+    <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: 10, paddingVertical: 6, alignItems: "center" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", width: 7 * 28 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={t("prevMonth")} onPress={() => step(-1)} style={cell}>
-          <Icon name="ChevronLeft" size={14} color={c.foregroundMuted} />
+          <Icon name="ChevronLeft" size={13} color={c.foregroundMuted} />
         </Pressable>
-        <Text style={{ flex: 1, textAlign: "center", color: c.foreground, fontSize: sm + 1 }}>
+        <Text style={{ flex: 1, textAlign: "center", color: c.foreground, fontSize: sm }}>
           {month.toLocaleDateString(locale, { year: "numeric", month: "long" })}
         </Text>
         <Pressable accessibilityRole="button" accessibilityLabel={t("nextMonth")} onPress={() => step(1)} style={cell}>
-          <Icon name="ChevronRight" size={14} color={c.foregroundMuted} />
+          <Icon name="ChevronRight" size={13} color={c.foregroundMuted} />
         </Pressable>
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", width: 7 * 34, gap: 2 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", width: 7 * 28, gap: 2 }}>
         {Array.from({ length: 7 }, (_, i) => (
-          <View key={`w${i}`} style={cell}>
-            <Text style={{ color: c.foregroundMuted, fontSize: sm - 1 }}>
+          <View key={`w${i}`} style={[cell, { height: 18 }]}>
+            <Text style={{ color: c.foregroundMuted, fontSize: sm - 2 }}>
               {new Date(2026, 0, 4 + first + i).toLocaleDateString(locale, { weekday: "narrow" })}
             </Text>
           </View>
@@ -400,7 +470,7 @@ function Month({ theme, now, selected, onPick }: { theme: PluginTheme; now: Date
               onPress={() => onPick(day)}
               style={[cell, pick ? { backgroundColor: c.statusWarning } : isToday ? { borderWidth: 1, borderColor: c.statusWarning } : null]}
             >
-              <Text style={{ color: pick ? c.surface0 : past ? c.border : isToday ? c.statusWarning : c.foreground, fontSize: sm, fontWeight: pick ? "600" : "400" }}>{n}</Text>
+              <Text style={{ color: pick ? c.surface0 : past ? c.border : isToday ? c.statusWarning : c.foreground, fontSize: sm - 0.5, fontWeight: pick ? "600" : "400" }}>{n}</Text>
             </Pressable>
           );
         })}

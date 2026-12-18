@@ -295,6 +295,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
   const [hover, setHover] = useState(false);
   const [editing, setEditing] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
+  const column = useRef<View>(null);
   const [draft, setDraft] = useState(item.text);
   const [caret, setCaret] = useState<number>();
   // Set while an edit is open, so the blur that follows a save, an Escape or a move saves nothing.
@@ -430,7 +431,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
           )}
         </Animated.View>
 
-        <View style={{ flex: 1 }}>
+        <View ref={column} style={{ flex: 1 }}>
           {editing ? (
             <>
               <TextInput
@@ -484,6 +485,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
             <DuePicker
               theme={theme}
               workspaceId={workspaceId}
+              anchor={column}
               value={item.due ? item : undefined}
               onSet={(v) => {
                 setDueOpen(false);
@@ -583,6 +585,7 @@ function AddLine({
   // A due time picked from the `/` menu for the line being written; the line is added as a todo with it.
   const [pending, setPending] = useState<Pending | null>(null);
   const [picker, setPicker] = useState(false);
+  const column = useRef<View>(null);
   const kindPop = usePop(type, 1.3);
   const todo = type === "todo";
   const text = blockText(theme, type);
@@ -720,7 +723,7 @@ function AddLine({
             )}
           </Animated.View>
         </Squish>
-        <View style={{ flex: 1 }}>
+        <View ref={column} style={{ flex: 1 }}>
           <TextInput
             ref={input}
             {...inputProps}
@@ -744,6 +747,7 @@ function AddLine({
             <DuePicker
               theme={theme}
               workspaceId={workspaceId}
+              anchor={column}
               value={todo && pending ? pending : undefined}
               onSet={(v) => {
                 setType("todo");
