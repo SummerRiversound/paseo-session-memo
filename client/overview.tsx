@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type PluginScreenProps, useActionHandler, useActionScope, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
+import { type PluginScreenProps, useActionHandler, useActionScope, useAgent, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import { Icon, Loading, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useMemo, useRef, useState } from "react";
 import { Platform, Text, type TextInput, View } from "react-native";
@@ -69,7 +69,7 @@ function visible(all: readonly Line[], ov: Overview, now: Date) {
   );
 }
 
-export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
+export function MemosScreen({ theme, layout, navigation, params }: PluginScreenProps) {
   const { t } = useT();
   const { status, error, memos, update } = useMemos();
   const prefs = useOverviewPrefs();
@@ -144,6 +144,7 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: compact ? 16 : 28, gap: 14 }} keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 10 }}>
             <View style={{ flex: 1, minWidth: 180 }}>
+              {params.agentId && navigation ? <BackLink theme={theme} agentId={params.agentId} onPress={() => navigation.openAgent({ agentId: params.agentId! })} /> : null}
               <Text numberOfLines={1} style={{ color: c.foreground, fontSize: theme.fontSize?.["2xl"] ?? 22, fontWeight: "600" }}>{title}</Text>
               <Text style={{ color: c.foregroundMuted, fontSize: base(theme) - 1, marginTop: 2 }}>
                 {`${t("lines", { count: shown.length })} · ${t("sessionsCount", { count: sessions })}`}
@@ -344,5 +345,20 @@ function SessionCard({
         <ConfirmButton theme={theme} label={t("clearMemo")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
       </View>
     </View>
+  );
+}
+
+// No host "back" exists, so the chat card passes the tab it came from and this returns to it.
+function BackLink({ theme, agentId, onPress }: { theme: PluginTheme; agentId: string; onPress(): void }) {
+  const { t } = useT();
+  const workspaceId = useAgent(agentId, (a) => a.workspaceId);
+  const name = useWorkspace(workspaceId ?? "", (w) => w.title ?? w.name);
+  if (!workspaceId || !name) return null;
+  const c = theme.colors;
+  return (
+    <Squish accessibilityRole="link" accessibilityLabel={t("backTo", { name })} onPress={onPress} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", marginBottom: 6 }}>
+      <Icon name="ArrowLeft" size={13} color={c.foregroundMuted} />
+      <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>{name}</Text>
+    </Squish>
   );
 }

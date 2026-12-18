@@ -64,7 +64,7 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
           {title}
         </Text>
         <Progress theme={theme} items={items} />
-        <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos" })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
+        <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
           <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
         </Squish>
         <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
