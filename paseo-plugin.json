@@ -1,0 +1,9 @@
+{
+  "id": "paseo-session-memo",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.3"
+  },
+  "name": "Session memo",
+  "description": "A to-do checklist per workspace, in the chat, above the composer and in the sidebar"
+}
