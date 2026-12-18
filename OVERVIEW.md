@@ -17,6 +17,6 @@ Settings → Plugins → Session memo sets how much lines, checkboxes and counts
 
 ## Data
 
-Memos and the animation setting are stored as plain JSON in this plugin's host settings on the daemon and sync to every app connected to it. The plugin sends nothing to agents or outside services; text goes into a prompt only when you press its arrow. The interface is in English, Korean, Japanese, Simplified and Traditional Chinese, Spanish, Brazilian Portuguese, German and French.
+Memos, saved views, the overview's filters and the animation setting are stored as plain JSON in this plugin's host settings on the daemon and sync to every app connected to it. The plugin sends nothing to agents or outside services; text goes into a prompt only when you press its arrow. The interface is in English, Korean, Japanese, Simplified and Traditional Chinese, Spanish, Brazilian Portuguese, German and French.
 
 Requires Paseo 0.21.3 or later.

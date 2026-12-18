@@ -17,6 +17,6 @@ Configurações → Plugins → Nota da sessão define quanto linhas, caixas e c
 
 ## Dados
 
-As notas e a configuração de animação ficam em JSON simples nas configurações de host do plugin no daemon e são sincronizadas com todos os apps conectados. O plugin não envia nada a agentes nem a serviços externos; o texto só vai para o prompt quando você toca na seta. A interface está em inglês, coreano, japonês, chinês simplificado e tradicional, espanhol, português do Brasil, alemão e francês.
+As notas, as visualizações salvas, os filtros da visão geral e a configuração de animação ficam em JSON simples nas configurações de host do plugin no daemon e são sincronizadas com todos os apps conectados. O plugin não envia nada a agentes nem a serviços externos; o texto só vai para o prompt quando você toca na seta. A interface está em inglês, coreano, japonês, chinês simplificado e tradicional, espanhol, português do Brasil, alemão e francês.
 
 Requer Paseo 0.21.3 ou posterior.

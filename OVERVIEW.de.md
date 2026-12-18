@@ -17,6 +17,6 @@ Einstellungen → Plugins → Sitzungsnotiz legt fest, wie stark sich Zeilen, K�
 
 ## Daten
 
-Notizen und die Animationseinstellung liegen als einfaches JSON in den Host-Einstellungen des Plugins auf dem Daemon und werden mit allen verbundenen Apps synchronisiert. Das Plugin sendet nichts an Agenten oder externe Dienste; Text kommt nur in die Eingabe, wenn du seinen Pfeil antippst. Die Oberfläche gibt es auf Englisch, Koreanisch, Japanisch, vereinfachtem und traditionellem Chinesisch, Spanisch, brasilianischem Portugiesisch, Deutsch und Französisch.
+Notizen, gespeicherte Ansichten, die Filter der Übersicht und die Animationseinstellung liegen als einfaches JSON in den Host-Einstellungen des Plugins auf dem Daemon und werden mit allen verbundenen Apps synchronisiert. Das Plugin sendet nichts an Agenten oder externe Dienste; Text kommt nur in die Eingabe, wenn du seinen Pfeil antippst. Die Oberfläche gibt es auf Englisch, Koreanisch, Japanisch, vereinfachtem und traditionellem Chinesisch, Spanisch, brasilianischem Portugiesisch, Deutsch und Französisch.
 
 Erfordert Paseo 0.21.3 oder neuer.

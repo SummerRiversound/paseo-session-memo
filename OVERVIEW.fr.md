@@ -17,6 +17,6 @@ Réglages → Plugins → Note de session règle l’animation des lignes, cases
 
 ## Données
 
-Les notes et le réglage d’animation sont stockés en JSON simple dans les réglages d’hôte du plugin sur le démon et synchronisés avec toutes les applis connectées. Le plugin n’envoie rien aux agents ni à des services extérieurs ; le texte ne va dans le message que lorsque vous touchez sa flèche. L’interface est en anglais, coréen, japonais, chinois simplifié et traditionnel, espagnol, portugais du Brésil, allemand et français.
+Les notes, les vues enregistrées, les filtres de la vue d’ensemble et le réglage d’animation sont stockés en JSON simple dans les réglages d’hôte du plugin sur le démon et synchronisés avec toutes les applis connectées. Le plugin n’envoie rien aux agents ni à des services extérieurs ; le texte ne va dans le message que lorsque vous touchez sa flèche. L’interface est en anglais, coréen, japonais, chinois simplifié et traditionnel, espagnol, portugais du Brésil, allemand et français.
 
 Nécessite Paseo 0.21.3 ou plus récent.

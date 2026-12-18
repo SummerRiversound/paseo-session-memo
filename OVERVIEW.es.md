@@ -17,6 +17,6 @@ Ajustes → Plugins → Nota de sesión define cuánto se animan líneas, casill
 
 ## Datos
 
-Las notas y el ajuste de animación se guardan como JSON sin cifrar en los ajustes de host del plugin en el daemon y se sincronizan con todas las apps conectadas. El plugin no envía nada a agentes ni a servicios externos; el texto solo va al mensaje cuando pulsas su flecha. La interfaz está en inglés, coreano, japonés, chino simplificado y tradicional, español, portugués de Brasil, alemán y francés.
+Las notas, las vistas guardadas, los filtros del resumen y el ajuste de animación se guardan como JSON sin cifrar en los ajustes de host del plugin en el daemon y se sincronizan con todas las apps conectadas. El plugin no envía nada a agentes ni a servicios externos; el texto solo va al mensaje cuando pulsas su flecha. La interfaz está en inglés, coreano, japonés, chino simplificado y tradicional, español, portugués de Brasil, alemán y francés.
 
 Requiere Paseo 0.21.3 o posterior.
