@@ -474,6 +474,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
           {dueOpen ? (
             <DuePicker
               theme={theme}
+              workspaceId={workspaceId}
               value={item.due ? item : undefined}
               onSet={(v) => {
                 setDueOpen(false);
@@ -722,6 +723,7 @@ function AddLine({
           {picker ? (
             <DuePicker
               theme={theme}
+              workspaceId={workspaceId}
               value={todo && pending ? pending : undefined}
               onSet={(v) => {
                 setType("todo");

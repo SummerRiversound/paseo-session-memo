@@ -1,8 +1,10 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useRpc } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { type ReactNode, useState } from "react";
-import { Platform, Pressable, Switch, Text, TextInput, View } from "react-native";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform, Pressable, Switch, Text, TextInput, View } from "react-native";
 import type { MemoItem } from "../shared/memo-ops";
+import { parseWhenAI } from "../shared/rpc";
 import { parseWhen, type Suggestion, suggestions } from "../shared/when";
 import { useNow } from "./due-ui";
 import { useT } from "./messages";
@@ -38,6 +40,8 @@ interface Option {
   label: string;
   right?: string;
   at?: Date;
+  /** Read by AI: marked so. */
+  ai?: boolean;
   /** Instead of setting a time (the calendar row). */
   run?(): void;
 }
@@ -66,12 +70,15 @@ function relative(d: Date, now: Date, locale: string) {
 /** Pick the due time of a line: words typed in any app language, suggestions, a month calendar, and the reminder. */
 export function DuePicker({
   theme,
+  workspaceId,
   value,
   onSet,
   onClear,
   onClose,
 }: {
   theme: PluginTheme;
+  /** Where an "Ask AI" agent runs. */
+  workspaceId: string;
   /** The line's current due and reminder, when it has one. */
   value?: Pick<MemoItem, "due" | "remind" | "remindBefore">;
   onSet(choice: DueChoice): void;
@@ -97,14 +104,45 @@ export function DuePicker({
   const sameDay = (d: Date) => d.toDateString() === now.toDateString();
   const parsed = text.trim() ? parseWhen(text, now, locale) : null;
 
+  // Words the rules miss can be read by a background agent: only on request, one at a time, and
+  // each text once while the picker is open. Closing the picker drops a pending answer.
+  const askRpc = useRpc(parseWhenAI);
+  const answers = useRef(new Map<string, Date | null>());
+  const [asking, setAsking] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => void (alive.current = false), []);
+  const key = text.trim();
+  const canAsk = !!parsed && !parsed.best && key.replace(/\s/g, "").length >= 3;
+  const answered = canAsk && answers.current.has(key);
+  const aiAt = answered ? answers.current.get(key)! : null;
+  async function ask() {
+    if (asking || answered) return;
+    setAsking(key);
+    let at: Date | null = null;
+    try {
+      const r = await askRpc({ text: key, now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, locale, workspaceId });
+      at = r.iso ? new Date(r.iso) : null;
+    } catch {
+      at = null;
+    }
+    answers.current.set(key, at);
+    if (alive.current) setAsking(null);
+  }
+  const best = parsed?.best ?? aiAt;
+
   const set = (due: Date) => onSet({ due, remind, remindBefore: remind ? before : 0 });
   const options: Option[] = parsed
-    ? (parsed.best ? [parsed.best, ...parsed.alternatives] : []).map((d, i) => ({
+    ? canAsk && !answered
+      ? asking
+        ? []
+        : [{ id: "ai", icon: "Sparkles", label: t("askAi"), run: () => void ask() }]
+      : (best ? [best, ...(parsed.alternatives ?? [])] : []).map((d, i) => ({
         id: String(d.getTime()),
         icon: i === 0 ? "CornerDownLeft" : "Clock",
         label: `${d.toLocaleDateString(locale, { weekday: "long" })} ${time(d)}`,
         right: [md(d), relative(d, now, locale)].filter(Boolean).join(" · "),
         at: d,
+        ai: !!aiAt,
       }))
     : [
         ...(current ? [{ id: "current", icon: "Check", label: `${md(current)} ${time(current)}`, right: relative(current, now, locale), at: current }] : []),
@@ -158,6 +196,8 @@ export function DuePicker({
               setHi(0);
             }}
             autoFocus
+            spellCheck={false}
+            autoCorrect={false}
             placeholder={t("whenPlaceholder")}
             placeholderTextColor={c.foregroundMuted}
             accessibilityLabel={t("due")}
@@ -188,15 +228,21 @@ export function DuePicker({
         )}
       </View>
 
-      {parsed?.best ? (
+      {parsed && best ? (
         <View style={[divider, { flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 10, paddingHorizontal: 14, paddingVertical: 11 }]}>
           <Text style={{ color: c.foreground, fontSize: base + 2, fontWeight: "600" }}>
-            {`${parsed.best.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" })} ${time(parsed.best)}`}
+            {`${best.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" })} ${time(best)}`}
           </Text>
-          <Text style={{ color: c.foregroundMuted, fontSize: sm }}>{relative(parsed.best, now, locale)}</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: sm }}>{relative(best, now, locale)}</Text>
+          {aiAt ? <AiBadge theme={theme} /> : null}
+        </View>
+      ) : asking === key && parsed ? (
+        <View style={[divider, { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 11 }]}>
+          <ActivityIndicator size="small" color={c.foregroundMuted} />
+          <Text style={{ color: c.foregroundMuted, fontSize: sm }}>{t("aiThinking")}</Text>
         </View>
       ) : parsed ? (
-        <Text style={[divider, { color: c.foregroundMuted, fontSize: sm, paddingHorizontal: 14, paddingVertical: 11 }]}>{t("whenNone")}</Text>
+        <Text style={[divider, { color: c.foregroundMuted, fontSize: sm, paddingHorizontal: 14, paddingVertical: 11 }]}>{answered ? t("aiFailed") : t("whenNone")}</Text>
       ) : null}
 
       {options.length ? (
@@ -211,9 +257,11 @@ export function DuePicker({
               style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 34, paddingHorizontal: 9, borderRadius: 7, backgroundColor: i === hiAt ? c.surface2 : "transparent" }}
             >
               <Icon name={o.icon} size={14} color={c.foregroundMuted} />
-              <Text numberOfLines={1} style={{ flex: 1, color: c.foreground, fontSize: sm + 1 }}>
+              <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: sm + 1 }}>
                 {o.label}
               </Text>
+              {o.ai ? <AiBadge theme={theme} /> : null}
+              <View style={{ flex: 1 }} />
               {o.right ? <Text style={{ color: c.foregroundMuted, fontSize: sm, fontVariant: ["tabular-nums"] }}>{o.right}</Text> : null}
             </Pressable>
           ))}
@@ -279,6 +327,23 @@ export function DuePicker({
     </Appear>
   );
 }
+
+const AiBadge = ({ theme }: { theme: PluginTheme }) => (
+  <Text
+    style={{
+      alignSelf: "center",
+      color: theme.colors.accent,
+      fontSize: (theme.fontSize?.sm ?? 12) - 2,
+      fontWeight: "600",
+      borderWidth: 1,
+      borderColor: theme.colors.accent,
+      borderRadius: 4,
+      paddingHorizontal: 4,
+    }}
+  >
+    AI
+  </Text>
+);
 
 const Hint = ({ theme, children }: { theme: PluginTheme; children: ReactNode }) => (
   <Text style={{ color: theme.colors.foregroundMuted, fontSize: (theme.fontSize?.sm ?? 12) - 1 }}>{children}</Text>
