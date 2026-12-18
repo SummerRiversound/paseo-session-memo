@@ -178,8 +178,9 @@ function SideRow({
       accessibilityState={{ selected }}
       onPress={onPress}
       onLongPress={onLongPress}
-      onHoverIn={() => setHover(true)}
-      onHoverOut={() => setHover(false)}
+      // Pointer enter/leave so the hover actions stay while the pointer is on them (see memo-list Row).
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
       style={rowStyle(theme, compact, selected, hover)}
     >
       <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: compact ? 0 : 1, color: compact && !selected ? c.foregroundMuted : c.foreground, fontSize: compact ? sm : (theme.fontSize?.base ?? 14) - 1 }}>

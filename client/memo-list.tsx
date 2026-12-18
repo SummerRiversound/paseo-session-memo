@@ -300,7 +300,9 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
   const { style: growStyle, ...inputProps } = line.props;
 
   return (
-    <Pressable onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} accessible={false}>
+    // Pointer enter/leave, not Pressable hover: react-native-web ends a parent's hover when the pointer
+    // enters a nested pressable, which hid the actions under the pointer before they could be clicked.
+    <View onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <Animated.View
         style={[
           {
@@ -426,7 +428,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
           />
         </View>
       </Animated.View>
-    </Pressable>
+    </View>
   );
 }
 
