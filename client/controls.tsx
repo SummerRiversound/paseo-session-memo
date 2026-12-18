@@ -48,6 +48,8 @@ export function ClearMenu({ theme, label, choices, onArmed }: { theme: PluginThe
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   useEffect(() => onArmed?.(armed), [armed]);
+  // Unmounted while armed (the card folds or its lines are cleared): the neighbours come back.
+  useEffect(() => () => onArmed?.(false), []);
   if (!armed) {
     return (
       <Squish
