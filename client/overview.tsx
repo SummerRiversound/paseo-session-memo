@@ -3,6 +3,7 @@ import { type PluginScreenProps, useActionHandler, useActionScope, useAgent, use
 import { Icon, Loading, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useMemo, useRef, useState } from "react";
 import { Platform, Text, type TextInput, View } from "react-native";
+import { numbering } from "../shared/blocks";
 import { type MemoItem, type Memos, removeWorkspace, toggleItem } from "../shared/memo-ops";
 import type { Overview } from "../shared/memos";
 import { filterLines, freeTerms, groupLines, hasToken, type Line, type LineGroup, parseQuery, sortLines } from "../shared/query";
@@ -269,10 +270,12 @@ function GroupHeader({ theme, label, count }: { theme: PluginTheme; label: strin
 
 function LineRows({ theme, lines, update, terms, navigation, focusId, editSig }: ResultsProps & { lines: Line[] }) {
   const { t } = useT();
+  const numbers = numbering(lines.map((l) => l.item));
   return (
     <View>
-      {lines.map((l) => (
+      {lines.map((l, i) => (
         <Row
+          number={numbers[i]}
           key={`${l.workspaceId}:${l.item.id}`}
           theme={theme}
           workspaceId={l.workspaceId}

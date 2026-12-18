@@ -11,7 +11,9 @@ import {
   progress,
   removeItem,
   removeWorkspace,
+  setBlock,
   setDue,
+  setIndent,
   setKind,
   toggleItem,
 } from "../shared/memo-ops.ts";
@@ -104,4 +106,55 @@ test("a new line records its creation time, and edits, toggles, kind and due cha
   m = setKind(m, "ws1", "a", "note");
   m = setKind(m, "ws1", "a", "todo");
   assert.equal(m.ws1[0].at, 1234);
+});
+
+test("a line keeps the breaks typed inside it and trims only its ends", () => {
+  const m = addItem({}, "ws1", "  first\nsecond  \n", "a", "note");
+  assert.equal(m.ws1[0].text, "first\nsecond");
+  assert.equal(editItem(m, "ws1", "a", " x\n y ").ws1[0].text, "x\n y");
+});
+
+test("the preview is the first row of the first line, without its block prefix", () => {
+  assert.equal(preview([note("a", "# **Plan**\nmore")]), "Plan");
+  assert.equal(preview([note("a", "1. step")]), "step");
+});
+
+test("setBlock writes the prefix, and a todo turns into a note and back", () => {
+  let m: Memos = { ws1: [{ ...todo("a", "ship", true), due: "2026-01-01T00:00:00.000Z", remind: true, at: 5, indent: 2 }] };
+  m = setBlock(m, "ws1", "a", "h2");
+  assert.deepEqual(m.ws1[0], { id: "a", kind: "note", text: "## ship", done: false, at: 5, indent: 2 });
+  m = setBlock(m, "ws1", "a", "quote");
+  assert.equal(m.ws1[0].text, "> ship");
+  m = setBlock(m, "ws1", "a", "numbered");
+  assert.equal(m.ws1[0].text, "1. ship");
+  m = setBlock(m, "ws1", "a", "bullet");
+  assert.equal(m.ws1[0].text, "ship");
+  m = setBlock(setBlock(m, "ws1", "a", "h1"), "ws1", "a", "todo");
+  assert.deepEqual(m.ws1[0], { id: "a", kind: "todo", text: "ship", done: false, at: 5, indent: 2 });
+});
+
+test("setIndent clamps to 0-3 and drops the field at 0", () => {
+  let m: Memos = { ws1: [note("a", "x")] };
+  m = setIndent(m, "ws1", "a", 5);
+  assert.equal(m.ws1[0].indent, 3);
+  m = setIndent(m, "ws1", "a", -1);
+  assert.deepEqual(m.ws1[0], note("a", "x"));
+  assert.equal(addItem({}, "ws1", "y", "b", "note", undefined, { indent: 9 }).ws1[0].indent, 3);
+});
+
+test("every edit keeps a line's indent and creation time", () => {
+  const base = { ...todo("a", "t"), at: 7, indent: 1 };
+  const m: Memos = { ws1: [base] };
+  const kept = (x: Memos) => assert.deepEqual([x.ws1[0].at, x.ws1[0].indent], [7, 1]);
+  kept(toggleItem(m, "ws1", "a"));
+  kept(setKind(m, "ws1", "a", "note"));
+  kept(setDue(m, "ws1", "a", "2026-01-01T00:00:00.000Z", true));
+  kept(editItem(m, "ws1", "a", "new"));
+  kept(setBlock(m, "ws1", "a", "h1"));
+  kept(clearDone(m, "ws1"));
+});
+
+test("a pasted done todo is added done; a note is never added done", () => {
+  assert.equal(addItem({}, "ws1", "x", "a", "todo", 1, { done: true }).ws1[0].done, true);
+  assert.equal(addItem({}, "ws1", "x", "a", "note", 1, { done: true }).ws1[0].done, false);
 });

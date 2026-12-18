@@ -2,6 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { OPEN_ACTION } from "./client/controls";
 import { messages } from "./client/messages";
 import { DisplaySettings } from "./client/settings";
+import { LINE_ACTIONS, LINE_SCOPE } from "./client/line-input";
 import { MemosScreen, OVERVIEW_ACTIONS } from "./client/overview";
 import { MemoFooter, MemoPill, MemoRowBadge, MemosSidebarItem } from "./client/surfaces";
 
@@ -27,6 +28,11 @@ export default function contribute(client: PluginClientContext) {
       ...combos.map((combo, i) =>
         client.addKeybinding({ action, combo, when: { scope: "memo-overview" }, ...(i ? { id: `${action}.alt` } : {}) }),
       ),
+    ]),
+    // Line types for the memo input in focus (add line or a line being edited); modifier keys work while typing.
+    ...LINE_ACTIONS.flatMap(({ action, title, combo }) => [
+      client.addAction({ id: action, title: messages.message(title), context: "global" }),
+      client.addKeybinding({ action, combo, when: { scope: LINE_SCOPE } }),
     ]),
   ];
   return () => stops.forEach((stop) => stop());

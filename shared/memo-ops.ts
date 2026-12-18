@@ -1,5 +1,7 @@
 // Pure edits on the memo document: workspaceId -> lines. Each line is a note or a todo.
 // Inputs are never mutated.
+import { blockPrefix, clampIndent, type LineType, parseBlock } from "./blocks.ts";
+
 export type MemoKind = "note" | "todo";
 export interface MemoItem {
   id: string;
@@ -12,6 +14,8 @@ export interface MemoItem {
   remind?: boolean;
   /** Creation time, epoch ms. Lines from before 0.3.0 have none. */
   at?: number;
+  /** Nesting level 1-3; absent means 0. */
+  indent?: number;
 }
 export type Memos = Record<string, MemoItem[]>;
 
@@ -26,10 +30,27 @@ function mapItem(memos: Memos, workspaceId: string, id: string, fn: (i: MemoItem
   return withItems(memos, workspaceId, items);
 }
 
-export function addItem(memos: Memos, workspaceId: string, text: string, id: string, kind: MemoKind, at?: number): Memos {
+export function addItem(
+  memos: Memos,
+  workspaceId: string,
+  text: string,
+  id: string,
+  kind: MemoKind,
+  at?: number,
+  { done = false, indent = 0 }: { done?: boolean; indent?: number } = {},
+): Memos {
+  // Only the ends: a line keeps the breaks typed inside it.
   const trimmed = text.trim();
   if (!trimmed) return memos;
-  const item: MemoItem = { id, kind, text: trimmed, done: false, ...(at === undefined ? {} : { at }) };
+  const level = clampIndent(indent);
+  const item: MemoItem = {
+    id,
+    kind,
+    text: trimmed,
+    done: kind === "todo" && done,
+    ...(at === undefined ? {} : { at }),
+    ...(level ? { indent: level } : {}),
+  };
   return withItems(memos, workspaceId, [...(memos[workspaceId] ?? []), item]);
 }
 
@@ -46,6 +67,22 @@ export const setDue = (memos: Memos, workspaceId: string, id: string, due: strin
   mapItem(memos, workspaceId, id, ({ due: _d, remind: _r, ...i }) =>
     i.kind === "todo" && due ? { ...i, due, ...(remind ? { remind: true } : {}) } : i,
   );
+
+/** Rewrites the line as `type`: a note with that prefix, or a todo without one. */
+export const setBlock = (memos: Memos, workspaceId: string, id: string, type: LineType) =>
+  mapItem(memos, workspaceId, id, (i) => {
+    const body = i.kind === "todo" ? i.text : parseBlock(i.text).body;
+    if (type === "todo") return { ...(i.kind === "todo" ? i : { ...i, done: false }), kind: "todo", text: body };
+    const { due: _d, remind: _r, ...rest } = i;
+    return { ...rest, kind: "note", done: false, text: blockPrefix(type) + body };
+  });
+
+/** Nesting level, clamped to 0-3; 0 drops the field. */
+export const setIndent = (memos: Memos, workspaceId: string, id: string, indent: number) =>
+  mapItem(memos, workspaceId, id, ({ indent: _, ...i }) => {
+    const level = clampIndent(indent);
+    return level ? { ...i, indent: level } : i;
+  });
 
 export const editItem = (memos: Memos, workspaceId: string, id: string, text: string) =>
   mapItem(memos, workspaceId, id, (i) => (text.trim() ? { ...i, text: text.trim() } : null));
@@ -69,9 +106,9 @@ export const openCount = (items: readonly MemoItem[] | undefined) => {
   return p.total - p.done;
 };
 
-/** First line as plain text, for one-line previews. */
+/** First line as plain text, for one-line previews: its first row, without a block prefix. */
 export function preview(items: readonly MemoItem[] | undefined) {
-  const text = items?.[0]?.text ?? "";
+  const text = parseBlock((items?.[0]?.text ?? "").split("\n")[0]).body;
   return text
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[*_`~]/g, "")

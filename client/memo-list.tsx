@@ -2,21 +2,24 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Linking, Platform, Pressable, Text, TextInput, type TextStyle, View } from "react-native";
+import { blockPrefix, clampIndent, isMultiLinePaste, type LineType, lineType, numbering, parseBlock, splitPaste } from "../shared/blocks";
 import { parseInline } from "../shared/inline-md";
 import { matchRanges } from "../shared/query";
 import {
   addItem,
   editItem,
   type MemoItem,
-  type MemoKind,
   type Memos,
   progress,
   removeItem,
+  setBlock,
   setDue,
+  setIndent,
   setKind,
   toggleItem,
 } from "../shared/memo-ops";
 import { DueChip, DueEditor } from "./due-ui";
+import { blockText, type Choice, choiceIcon, INDENT_STEP, useLineInput } from "./line-input";
 import { bare } from "./styles";
 import { type T, useT } from "./messages";
 import { Appear, Burst, Squish, useEased, useExit, usePop, useSweep } from "./motion";
@@ -48,11 +51,12 @@ interface ListProps {
 }
 
 export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal, highlight }: ListProps) {
+  const numbers = numbering(items);
   return (
     <View>
       {items.map((item, i) => (
         <Appear key={item.id} delay={Math.min(i, 8) * 24}>
-          <Row theme={theme} workspaceId={workspaceId} item={item} update={update} onInsert={onInsert} highlight={highlight} />
+          <Row theme={theme} workspaceId={workspaceId} item={item} number={numbers[i]} update={update} onInsert={onInsert} highlight={highlight} />
         </Appear>
       ))}
       <AddLine theme={theme} workspaceId={workspaceId} update={update} placeholder={placeholder} focusSignal={focusSignal} />
@@ -152,6 +156,8 @@ function Action({ theme, icon, label, onPress }: { theme: PluginTheme; icon: str
 
 type RowProps = Omit<ListProps, "items" | "placeholder" | "focusSignal"> & {
   item: MemoItem;
+  /** The number a numbered line shows, from its position in the list. */
+  number?: number;
   /** Shown at the line's end, before the hover actions (the overview's session name). */
   trailing?: ReactNode;
   /** Keyboard focus from the overview. */
@@ -160,10 +166,12 @@ type RowProps = Omit<ListProps, "items" | "placeholder" | "focusSignal"> & {
   editSignal?: number;
 };
 
-export function Row({ theme, workspaceId, item, update, onInsert, highlight, trailing, focused, editSignal }: RowProps) {
+/** `item` rewritten as `type`, by the same rule the stored edit uses. */
+const asType = (item: MemoItem, type: LineType) => setBlock({ x: [item] }, "x", item.id, type).x[0];
+
+export function Row({ theme, workspaceId, item, number, update, onInsert, highlight, trailing, focused, editSignal }: RowProps) {
   const c = theme.colors;
   const { t, locale } = useT();
-  const { fs, lh } = metrics(theme);
   const [hover, setHover] = useState(false);
   const [editing, setEditing] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
@@ -171,8 +179,13 @@ export function Row({ theme, workspaceId, item, update, onInsert, highlight, tra
   const kindPop = usePop(item.kind, 1.2);
   const strike = useSweep(item.done, 260);
   const exit = useExit();
-  const todo = item.kind === "todo";
+  const type = lineType(item);
+  const todo = type === "todo";
   const done = todo && item.done;
+  const body = todo ? item.text : parseBlock(item.text).body;
+  const text = blockText(theme, type);
+  const lh = text.lineHeight;
+  const heading = type === "h1" || type === "h2" || type === "h3";
   const showActions = !web || hover || editing || dueOpen;
   const firstSignal = useRef(editSignal);
   useEffect(() => {
@@ -186,6 +199,33 @@ export function Row({ theme, workspaceId, item, update, onInsert, highlight, tra
     setEditing(false);
     if (draft !== item.text) void update((m) => editItem(m, workspaceId, item.id, draft));
   }
+  const line = useLineInput(theme, {
+    value: draft,
+    onChangeText: setDraft,
+    onSubmit: save,
+    onBlur: save,
+    onEscape: () => (setDraft(item.text), setEditing(false)),
+    onPick(choice: Choice, fromMenu) {
+      // From the menu the field holds only the `/query`, so the line keeps its stored text.
+      const base = fromMenu || !draft.trim() ? item.text : draft;
+      const keep = (m: Memos) => (base === item.text ? m : editItem(m, workspaceId, item.id, base));
+      if (choice === "indent" || choice === "outdent") {
+        const level = (item.indent ?? 0) + (choice === "indent" ? 1 : -1);
+        setDraft(base);
+        return void update((m) => setIndent(keep(m), workspaceId, item.id, level));
+      }
+      setDraft(asType({ ...item, text: base.trim() }, choice).text);
+      void update((m) => setBlock(keep(m), workspaceId, item.id, choice));
+    },
+    onDone() {
+      if (!todo) return false;
+      void update((m) => toggleItem(m, workspaceId, item.id));
+      return true;
+    },
+    submitBehavior: "blurAndSubmit",
+    minHeight: lh,
+  });
+  const { style: growStyle, ...inputProps } = line.props;
 
   return (
     <Pressable onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} accessible={false}>
@@ -196,49 +236,53 @@ export function Row({ theme, workspaceId, item, update, onInsert, highlight, tra
             alignItems: "flex-start",
             gap: 9,
             paddingVertical: 4,
-            paddingHorizontal: 6,
+            paddingLeft: 6 + (item.indent ?? 0) * INDENT_STEP,
+            paddingRight: 6,
             marginHorizontal: -6,
+            marginTop: type === "h1" || type === "h2" ? 6 : 0,
             borderRadius: 7,
             backgroundColor: hover || editing || focused ? c.surface2 : "transparent",
           },
           exit.style,
         ]}
       >
-        <Animated.View style={{ width: 15, height: lh, alignItems: "center", justifyContent: "center", transform: [{ scale: kindPop }] }}>
+        <Animated.View
+          style={[
+            { minWidth: 15, alignItems: "center", justifyContent: "center", transform: [{ scale: kindPop }] },
+            type === "quote" ? { alignSelf: "stretch" } : { height: lh },
+          ]}
+        >
           {todo ? (
-            <Checkbox theme={theme} done={item.done} label={item.text} onPress={() => void update((m) => toggleItem(m, workspaceId, item.id))} />
-          ) : (
+            <Checkbox theme={theme} done={item.done} label={body} onPress={() => void update((m) => toggleItem(m, workspaceId, item.id))} />
+          ) : type === "numbered" ? (
+            <Text style={{ color: c.foregroundMuted, fontSize: text.fontSize, lineHeight: lh, fontVariant: ["tabular-nums"] }}>{`${number ?? 1}.`}</Text>
+          ) : type === "quote" ? (
+            <View style={{ width: 3, flex: 1, borderRadius: 2, backgroundColor: c.border }} />
+          ) : heading ? null : (
             <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: c.foregroundMuted }} />
           )}
         </Animated.View>
 
         <View style={{ flex: 1 }}>
           {editing ? (
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              onSubmitEditing={save}
-              onBlur={save}
-              onKeyPress={(e) => {
-                if (e.nativeEvent.key === "Escape") {
-                  setDraft(item.text);
-                  setEditing(false);
-                }
-              }}
-              autoFocus
-              accessibilityLabel={t("editLine")}
-              style={[bare, { color: c.foreground, fontSize: fs, lineHeight: lh, minHeight: lh }]}
-            />
+            <>
+              <TextInput
+                {...inputProps}
+                autoFocus
+                accessibilityLabel={t("editLine")}
+                style={[bare, { color: c.foreground, ...text }, growStyle]}
+              />
+              {line.menu}
+            </>
           ) : (
             <Pressable accessibilityHint={t("editHint")} onPress={() => { setDraft(item.text); setEditing(true); }}>
               <Inline
                 theme={theme}
-                text={item.text}
+                text={body}
                 terms={highlight}
                 style={{
                   color: done ? c.foregroundMuted : c.foreground,
-                  fontSize: fs,
-                  lineHeight: lh,
+                  ...text,
                   textDecorationLine: done ? "line-through" : "none",
                 }}
               />
@@ -300,7 +344,7 @@ export function Row({ theme, workspaceId, item, update, onInsert, highlight, tra
             theme={theme}
             icon={todo ? "Text" : "SquareCheck"}
             label={todo ? t("toNote") : t("toTodo")}
-            onPress={() => void update((m) => setKind(m, workspaceId, item.id, todo ? "note" : "todo"))}
+            onPress={() => void update((m) => (todo ? setKind(m, workspaceId, item.id, "note") : setBlock(m, workspaceId, item.id, "todo")))}
           />
           <Action
             theme={theme}
@@ -319,86 +363,114 @@ const TODO_PREFIX = /^\[\s?\]\s/;
 function AddLine({ theme, workspaceId, update, placeholder, focusSignal }: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder" | "focusSignal">) {
   const c = theme.colors;
   const { t } = useT();
-  const { fs, lh, sm } = metrics(theme);
-  const [kind, setKindState] = useState<MemoKind>("note");
+  const { sm } = metrics(theme);
+  // The type and indent the next line gets; shown by the leading glyph and the line's offset.
+  const [type, setType] = useState<LineType>("bullet");
+  const [indent, setIndentState] = useState(0);
   const [draft, setDraft] = useState("");
-  const [focused, setFocused] = useState(false);
-  const kindPop = usePop(kind, 1.3);
-  const todo = kind === "todo";
+  const kindPop = usePop(type, 1.3);
+  const todo = type === "todo";
+  const text = blockText(theme, type);
   const input = useRef<TextInput>(null);
   useEffect(() => {
     if (focusSignal !== undefined) input.current?.focus();
   }, [focusSignal]);
 
-  function change(text: string) {
+  function change(next: string) {
+    if (isMultiLinePaste(draft, next)) return paste(next);
     // "[ ] " at the start turns the line into a todo, as in Markdown task lists.
-    if (TODO_PREFIX.test(text)) {
-      setKindState("todo");
-      return setDraft(text.replace(TODO_PREFIX, ""));
+    if (TODO_PREFIX.test(next)) {
+      setType("todo");
+      return setDraft(next.replace(TODO_PREFIX, ""));
     }
-    setDraft(text);
+    setDraft(next);
+  }
+  const lineText = (body: string) => (todo ? body.trim() : blockPrefix(type) + body.trim());
+  /** Each pasted line becomes its own line; text already in the field joins the first. */
+  function paste(all: string) {
+    const lines = splitPaste(all);
+    setDraft("");
+    if (!lines.length) return;
+    const [first] = lines;
+    if (draft.trim() && first.kind === "note" && parseBlock(first.text).type === "bullet") {
+      lines[0] = { ...first, kind: todo ? "todo" : "note", text: lineText(first.text) };
+    }
+    const at = Date.now();
+    const rows = lines.map((l) => ({ ...l, id: newId(), indent: clampIndent(indent + l.indent) }));
+    void update((m) => rows.reduce((acc, l) => addItem(acc, workspaceId, l.text, l.id, l.kind, at, l), m));
   }
   function add() {
     if (!draft.trim()) return;
-    const text = draft;
+    const body = draft;
     setDraft("");
-    void update((m) => addItem(m, workspaceId, text, newId(), kind, Date.now()));
+    // Headings stand alone; lists, todos and quotes carry on to the next line.
+    if (type === "h1" || type === "h2" || type === "h3") setType("bullet");
+    void update((m) => addItem(m, workspaceId, lineText(body), newId(), todo ? "todo" : "note", Date.now(), { indent }));
   }
-  const flip = () => setKindState((k) => (k === "todo" ? "note" : "todo"));
+  const flip = () => setType((k) => (k === "todo" ? "bullet" : "todo"));
+
+  const line = useLineInput(theme, {
+    value: draft,
+    onChangeText: change,
+    onSubmit: add,
+    onPick(choice: Choice, fromMenu) {
+      if (fromMenu) setDraft("");
+      if (choice === "indent" || choice === "outdent") setIndentState((n) => clampIndent(n + (choice === "indent" ? 1 : -1)));
+      else setType(choice);
+      // After the press has moved focus off the field (web).
+      if (fromMenu) setTimeout(() => input.current?.focus(), 0);
+    },
+    onDone: () => (setType("todo"), true),
+    submitBehavior: "submit",
+    minHeight: text.lineHeight,
+  });
+  const { style: growStyle, ...inputProps } = line.props;
+  const focused = line.focused;
 
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 9,
-        marginTop: 2,
-        paddingVertical: 4,
-        paddingHorizontal: 6,
-        marginHorizontal: -6,
-        borderRadius: 7,
-        backgroundColor: focused ? c.surface2 : "transparent",
-      }}
-    >
-      <Squish
-        accessibilityRole="button"
-        accessibilityLabel={todo ? t("addingTodo") : t("addingNote")}
-        onPress={flip}
-        hitSlop={8}
-        style={{ width: 15, height: lh, alignItems: "center", justifyContent: "center" }}
-      >
-        <Animated.View style={{ transform: [{ scale: kindPop }] }}>
-          {todo ? (
-            <View style={{ width: 15, height: 15, borderRadius: 4, borderWidth: 1.5, borderColor: c.foregroundMuted, borderStyle: "dashed" }} />
-          ) : (
-            <Icon name="Plus" size={14} color={c.foregroundMuted} />
-          )}
-        </Animated.View>
-      </Squish>
-      <TextInput
-        ref={input}
-        value={draft}
-        onChangeText={change}
-        onSubmitEditing={add}
-        submitBehavior="submit"
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onKeyPress={(e) => {
-          if (web && e.nativeEvent.key === "Tab") {
-            e.preventDefault();
-            flip();
-          }
+    <View style={{ marginTop: 2, paddingLeft: indent * INDENT_STEP }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: 9,
+          paddingVertical: 4,
+          paddingHorizontal: 6,
+          marginHorizontal: -6,
+          borderRadius: 7,
+          backgroundColor: focused ? c.surface2 : "transparent",
         }}
-        placeholder={todo ? t("addTodo") : (placeholder ?? t("addNote"))}
-        placeholderTextColor={c.foregroundMuted}
-        accessibilityLabel={t("addLine")}
-        style={[bare, { flex: 1, color: c.foreground, fontSize: fs, lineHeight: lh, minHeight: lh }]}
-      />
-      {web && focused ? (
-        <Text style={{ color: c.foregroundMuted, fontSize: sm - 1, borderWidth: 1, borderColor: c.border, borderRadius: 4, paddingHorizontal: 4 }}>
-          {todo ? t("tabToNote") : t("tabToTodo")}
-        </Text>
-      ) : null}
+      >
+        <Squish
+          accessibilityRole="button"
+          accessibilityLabel={todo ? t("addingTodo") : t("addingNote")}
+          onPress={flip}
+          hitSlop={8}
+          style={{ width: 15, height: text.lineHeight, alignItems: "center", justifyContent: "center" }}
+        >
+          <Animated.View style={{ transform: [{ scale: kindPop }] }}>
+            {todo ? (
+              <View style={{ width: 15, height: 15, borderRadius: 4, borderWidth: 1.5, borderColor: c.foregroundMuted, borderStyle: "dashed" }} />
+            ) : (
+              <Icon name={type === "bullet" ? "Plus" : choiceIcon(type)} size={14} color={c.foregroundMuted} />
+            )}
+          </Animated.View>
+        </Squish>
+        <TextInput
+          ref={input}
+          {...inputProps}
+          placeholder={todo ? t("addTodo") : (placeholder ?? t("addNote"))}
+          placeholderTextColor={c.foregroundMuted}
+          accessibilityLabel={t("addLine")}
+          style={[bare, { flex: 1, color: c.foreground, ...text }, growStyle]}
+        />
+        {web && focused && !draft ? (
+          <Text style={{ alignSelf: "center", color: c.foregroundMuted, fontSize: sm - 1, borderWidth: 1, borderColor: c.border, borderRadius: 4, paddingHorizontal: 4 }}>
+            {t("slashHint")}
+          </Text>
+        ) : null}
+      </View>
+      {line.menu}
     </View>
   );
 }

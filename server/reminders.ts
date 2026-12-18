@@ -24,7 +24,7 @@ export function startReminders(server: PluginServerContext, settings: PluginSett
       for (const { workspaceId, item } of due) {
         const at = new Date(item.due!).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
         const result = await server.notifications.send({
-          title: item.text.slice(0, 160),
+          title: item.text.split("\n")[0].slice(0, 160),
           // The daemon does not know the app's language, so the body is the time alone.
           body: `⏰ ${at}`,
           key: `due:${item.id}:${item.due}`,

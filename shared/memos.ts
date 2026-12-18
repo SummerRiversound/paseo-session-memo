@@ -11,6 +11,7 @@ const item = z.object({
   due: z.string().optional(),
   remind: z.boolean().optional(),
   at: z.number().optional(),
+  indent: z.number().optional(),
 });
 
 // One host-scope document shared by every connected client of the daemon.
