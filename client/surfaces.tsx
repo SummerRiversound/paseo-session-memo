@@ -17,11 +17,10 @@ import {
   Loading,
   ScrollView,
   SidebarRow,
-  TextInput,
   WorkspaceRowBadge,
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Text, View } from "react-native";
+import { Animated, TextInput as RNTextInput, Text, View } from "react-native";
 import { type MemoItem, type Memos, openCount, preview, removeWorkspace } from "../shared/memo-ops";
 import { MemoList, Progress } from "./memo-list";
 import { Appear, Squish, useEased, usePop } from "./motion";
@@ -106,7 +105,7 @@ export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPi
   );
 }
 
-function MemoPopover({ theme, workspaceId, agentId, close, openScreen }: PluginComposerPillPopoverProps) {
+export function MemoPopover({ theme, workspaceId, agentId, close, openScreen }: PluginComposerPillPopoverProps) {
   const { memos, update } = useMemos();
   const [composer] = useComposers({ agentId: agentId ?? "" });
   if (!workspaceId || !memos) return null;
@@ -121,21 +120,15 @@ function MemoPopover({ theme, workspaceId, agentId, close, openScreen }: PluginC
     : undefined;
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderColor: c.border }}>
-        <Icon name={ICON} size={15} color={c.statusWarning} />
-        <Text style={{ flex: 1, color: c.foreground, fontWeight: "600", fontSize: base(theme) }}>세션 메모</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+        <Text style={{ flex: 1, color: c.foregroundMuted, fontWeight: "500", fontSize: sm(theme) }}>세션 메모</Text>
         <Progress theme={theme} items={items} />
         <Squish accessibilityRole="link" onPress={() => openScreen({ screenId: "memos" })} hitSlop={8}>
           <Text style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>모아보기</Text>
         </Squish>
       </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 10 }}>
-        {items.length === 0 ? (
-          <Text style={{ color: c.foregroundMuted, fontSize: sm(theme), marginBottom: 4 }}>
-            이 세션에서 기억할 것을 적어 두세요. **굵게**, `코드`, 링크를 쓸 수 있어요.
-          </Text>
-        ) : null}
-        <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} onInsert={insert} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+        <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} onInsert={insert} placeholder="이 세션에 남길 메모" />
       </ScrollView>
     </View>
   );
@@ -224,15 +217,15 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
             메모 {lines}줄 · 남은 할 일 {totalOpen(memos)}개
           </Text>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, borderRadius: 9, paddingHorizontal: 10, width: layout.compact ? "100%" : 260 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 8, backgroundColor: c.surface1, paddingHorizontal: 10, width: layout.compact ? "100%" : 240 }}>
           <Icon name="Search" size={14} color={c.foregroundMuted} />
-          <TextInput
+          <RNTextInput
             value={query}
             onChangeText={setQuery}
             placeholder="메모 검색"
             placeholderTextColor={c.foregroundMuted}
             accessibilityLabel="메모 검색"
-            style={{ flex: 1, paddingVertical: 8, color: c.foreground, fontSize: 16 }}
+            style={{ flex: 1, paddingVertical: 7, color: c.foreground, fontSize: base(theme), borderWidth: 0, outlineWidth: 0, backgroundColor: "transparent" }}
           />
         </View>
       </View>

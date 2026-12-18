@@ -1,14 +1,14 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, Markdown, TextInput } from "@getpaseo/plugin/client/ui";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Platform, Pressable, Text, View } from "react-native";
+import { Animated, Linking, Platform, Pressable, Text, TextInput, type TextStyle, View } from "react-native";
+import { parseInline } from "../shared/inline-md";
 import {
   addItem,
   editItem,
   type MemoItem,
   type MemoKind,
   type Memos,
-  preview,
   progress,
   removeItem,
   setKind,
@@ -19,149 +19,230 @@ import { newId } from "./use-memos";
 
 type Update = (edit: (memos: Memos) => Memos) => Promise<void>;
 
+const web = Platform.OS === "web";
+const MONO = Platform.select({ web: "ui-monospace, SFMono-Regular, Menlo, monospace", ios: "Menlo", default: "monospace" });
+// Borderless field: the host TextInput draws its own box and focus ring, which doubled up here.
+const bare = { borderWidth: 0, backgroundColor: "transparent", outlineWidth: 0, padding: 0, margin: 0 } as const;
+
+function metrics(theme: PluginTheme) {
+  const fs = theme.fontSize?.base ?? 14;
+  return { fs, lh: Math.round(fs * 1.5), sm: theme.fontSize?.sm ?? 12 };
+}
+
 interface ListProps {
   theme: PluginTheme;
   workspaceId: string;
   items: readonly MemoItem[];
   update: Update;
-  /** Per-row "put this into the composer" button when set. */
+  /** Per-row "put this into the composer" action when set. */
   onInsert?(text: string): void;
-  /** Hide the add line (e.g. in a read-mostly card). */
-  readOnly?: boolean;
+  placeholder?: string;
 }
 
-export function MemoList({ theme, workspaceId, items, update, onInsert, readOnly }: ListProps) {
+export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder }: ListProps) {
   return (
-    <View style={{ gap: 1 }}>
+    <View>
       {items.map((item, i) => (
-        <Appear key={item.id} delay={Math.min(i, 8) * 28}>
+        <Appear key={item.id} delay={Math.min(i, 8) * 24}>
           <Row theme={theme} workspaceId={workspaceId} item={item} update={update} onInsert={onInsert} />
         </Appear>
       ))}
-      {readOnly ? null : <AddLine theme={theme} workspaceId={workspaceId} update={update} />}
+      <AddLine theme={theme} workspaceId={workspaceId} update={update} placeholder={placeholder} />
     </View>
   );
 }
 
-function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "items" | "readOnly"> & { item: MemoItem }) {
+function Inline({ text, style, theme }: { text: string; style: TextStyle; theme: PluginTheme }) {
   const c = theme.colors;
-  const fs = theme.fontSize?.base ?? 14;
+  return (
+    <Text style={style}>
+      {parseInline(text).map((r, i) => {
+        if (r.type === "bold") return <Text key={i} style={{ fontWeight: "600" }}>{r.text}</Text>;
+        if (r.type === "italic") return <Text key={i} style={{ fontStyle: "italic" }}>{r.text}</Text>;
+        if (r.type === "code")
+          return (
+            <Text key={i} style={{ fontFamily: MONO, fontSize: (style.fontSize ?? 14) - 1, backgroundColor: c.border, color: c.foreground }}>
+              {`\u2009${r.text}\u2009`}
+            </Text>
+          );
+        if (r.type === "link")
+          return (
+            <Text key={i} accessibilityRole="link" onPress={() => void Linking.openURL(r.href)} style={{ color: c.accent, textDecorationLine: "underline" }}>
+              {r.text}
+            </Text>
+          );
+        return r.text;
+      })}
+    </Text>
+  );
+}
+
+function Checkbox({ theme, done, onPress, label }: { theme: PluginTheme; done: boolean; onPress(): void; label: string }) {
+  const c = theme.colors;
+  const pop = usePop(done, 1.35);
+  const [sparks, setSparks] = useState(0);
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: done }}
+      accessibilityLabel={label}
+      hitSlop={10}
+      onPress={() => {
+        if (!done) setSparks((n) => n + 1);
+        onPress();
+      }}
+    >
+      <Animated.View
+        style={{
+          width: 15,
+          height: 15,
+          borderRadius: 4,
+          borderWidth: 1.5,
+          borderColor: done ? c.statusSuccess : c.foregroundMuted,
+          backgroundColor: done ? c.statusSuccess : "transparent",
+          alignItems: "center",
+          justifyContent: "center",
+          transform: [{ scale: pop }],
+        }}
+      >
+        {done ? <Icon name="Check" size={11} color={c.surface0} /> : null}
+      </Animated.View>
+      <Burst fire={sparks} color={c.statusSuccess} radius={14} />
+    </Pressable>
+  );
+}
+
+function Action({ theme, icon, label, onPress }: { theme: PluginTheme; icon: string; label: string; onPress(): void }) {
+  return (
+    <Squish accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6} style={{ padding: 3, borderRadius: 5 }}>
+      <Icon name={icon} size={13} color={theme.colors.foregroundMuted} />
+    </Squish>
+  );
+}
+
+function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "items" | "placeholder"> & { item: MemoItem }) {
+  const c = theme.colors;
+  const { fs, lh } = metrics(theme);
+  const [hover, setHover] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.text);
-  const [sparks, setSparks] = useState(0);
-  const checkPop = usePop(item.done);
-  const kindPop = usePop(item.kind, 1.15);
+  const kindPop = usePop(item.kind, 1.2);
   const strike = useSweep(item.done, 260);
   const exit = useExit();
   const todo = item.kind === "todo";
+  const done = todo && item.done;
+  const showActions = !web || hover || editing;
 
-  function toggle() {
-    if (!item.done) setSparks((n) => n + 1);
-    void update((m) => toggleItem(m, workspaceId, item.id));
-  }
   function save() {
     setEditing(false);
     if (draft !== item.text) void update((m) => editItem(m, workspaceId, item.id, draft));
   }
-  const other: MemoKind = todo ? "note" : "todo";
 
   return (
-    <Animated.View style={[{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 4 }, exit.style]}>
-      <Animated.View style={{ width: 18, height: 22, alignItems: "center", justifyContent: "center", transform: [{ scale: kindPop }] }}>
-        {todo ? (
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: item.done }}
-            accessibilityLabel={preview([item])}
-            onPress={toggle}
-            hitSlop={10}
-          >
-            <Animated.View style={{ transform: [{ scale: checkPop }] }}>
-              <Icon name={item.done ? "SquareCheck" : "Square"} size={16} color={item.done ? c.statusSuccess : c.statusWarning} />
-            </Animated.View>
-            <Burst fire={sparks} color={c.statusSuccess} />
-          </Pressable>
-        ) : (
-          <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c.foregroundMuted }} />
-        )}
-      </Animated.View>
+    <Pressable onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} accessible={false}>
+      <Animated.View
+        style={[
+          {
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 9,
+            paddingVertical: 4,
+            paddingHorizontal: 6,
+            marginHorizontal: -6,
+            borderRadius: 7,
+            backgroundColor: hover || editing ? c.surface2 : "transparent",
+          },
+          exit.style,
+        ]}
+      >
+        <Animated.View style={{ width: 15, height: lh, alignItems: "center", justifyContent: "center", transform: [{ scale: kindPop }] }}>
+          {todo ? (
+            <Checkbox theme={theme} done={item.done} label={item.text} onPress={() => void update((m) => toggleItem(m, workspaceId, item.id))} />
+          ) : (
+            <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: c.foregroundMuted }} />
+          )}
+        </Animated.View>
 
-      <View style={{ flex: 1, minHeight: 22, justifyContent: "center" }}>
-        {editing ? (
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={save}
-            onBlur={save}
-            autoFocus
-            accessibilityLabel="줄 고치기"
-            style={{ color: c.foreground, fontSize: 16, paddingVertical: 2, borderBottomWidth: 1, borderColor: c.accent }}
-          />
-        ) : (
-          <Pressable accessibilityRole="button" accessibilityHint="눌러서 고치기" onPress={() => { setDraft(item.text); setEditing(true); }}>
-            {todo && item.done ? (
-              <View>
-                <Text style={{ color: c.foregroundMuted, fontSize: fs, textDecorationLine: "line-through" }}>{preview([item])}</Text>
+        <View style={{ flex: 1 }}>
+          {editing ? (
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              onSubmitEditing={save}
+              onBlur={save}
+              onKeyPress={(e) => {
+                if (e.nativeEvent.key === "Escape") {
+                  setDraft(item.text);
+                  setEditing(false);
+                }
+              }}
+              autoFocus
+              accessibilityLabel="줄 고치기"
+              style={[bare, { color: c.foreground, fontSize: fs, lineHeight: lh, minHeight: lh }]}
+            />
+          ) : (
+            <Pressable accessibilityHint="눌러서 고치기" onPress={() => { setDraft(item.text); setEditing(true); }}>
+              <Inline
+                theme={theme}
+                text={item.text}
+                style={{
+                  color: done ? c.foregroundMuted : c.foreground,
+                  fontSize: fs,
+                  lineHeight: lh,
+                  textDecorationLine: done ? "line-through" : "none",
+                }}
+              />
+              {done ? (
                 <Animated.View
                   pointerEvents="none"
                   style={{
                     position: "absolute",
                     left: 0,
-                    top: "50%",
-                    height: 2,
-                    borderRadius: 1,
+                    top: lh / 2 - 1,
+                    height: 1.5,
                     backgroundColor: c.statusSuccess,
                     width: strike.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-                    opacity: strike.interpolate({ inputRange: [0, 0.98, 1], outputRange: [1, 1, 0] }),
+                    opacity: strike.interpolate({ inputRange: [0, 0.97, 1], outputRange: [1, 1, 0] }),
                   }}
                 />
-              </View>
-            ) : (
-              <Markdown>{item.text}</Markdown>
-            )}
-          </Pressable>
-        )}
-      </View>
+              ) : null}
+            </Pressable>
+          )}
+        </View>
 
-      <View style={{ flexDirection: "row", gap: 10, paddingTop: 3 }}>
-        {onInsert && !(todo && item.done) ? (
-          <Squish accessibilityRole="button" accessibilityLabel="입력창에 넣기" onPress={() => onInsert(item.text)} hitSlop={8}>
-            <Icon name="CornerDownLeft" size={14} color={c.foregroundMuted} />
-          </Squish>
-        ) : null}
-        <Squish
-          accessibilityRole="button"
-          accessibilityLabel={todo ? "메모로 바꾸기" : "할 일로 바꾸기"}
-          onPress={() => void update((m) => setKind(m, workspaceId, item.id, other))}
-          hitSlop={8}
-        >
-          <Icon name={todo ? "Text" : "ListChecks"} size={14} color={c.foregroundMuted} />
-        </Squish>
-        <Squish
-          accessibilityRole="button"
-          accessibilityLabel="지우기"
-          onPress={() => exit.leave(() => void update((m) => removeItem(m, workspaceId, item.id)))}
-          hitSlop={8}
-        >
-          <Icon name="X" size={14} color={c.foregroundMuted} />
-        </Squish>
-      </View>
-    </Animated.View>
+        <View style={{ flexDirection: "row", gap: 2, height: lh, alignItems: "center", opacity: showActions ? 1 : 0 }} pointerEvents={showActions ? "auto" : "none"}>
+          {onInsert && !done ? <Action theme={theme} icon="CornerDownLeft" label="입력창에 넣기" onPress={() => onInsert(item.text)} /> : null}
+          <Action
+            theme={theme}
+            icon={todo ? "Text" : "SquareCheck"}
+            label={todo ? "메모로 바꾸기" : "할 일로 바꾸기"}
+            onPress={() => void update((m) => setKind(m, workspaceId, item.id, todo ? "note" : "todo"))}
+          />
+          <Action
+            theme={theme}
+            icon="X"
+            label="지우기"
+            onPress={() => exit.leave(() => void update((m) => removeItem(m, workspaceId, item.id)))}
+          />
+        </View>
+      </Animated.View>
+    </Pressable>
   );
 }
 
 const TODO_PREFIX = /^\[\s?\]\s/;
 
-function AddLine({ theme, workspaceId, update }: Pick<ListProps, "theme" | "workspaceId" | "update">) {
+function AddLine({ theme, workspaceId, update, placeholder }: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder">) {
   const c = theme.colors;
+  const { fs, lh, sm } = metrics(theme);
   const [kind, setKindState] = useState<MemoKind>("note");
   const [draft, setDraft] = useState("");
-  const kindPop = usePop(kind, 1.25);
-  const [flash, setFlash] = useState(0);
-  const glow = useSweep(flash, 420);
+  const [focused, setFocused] = useState(false);
+  const kindPop = usePop(kind, 1.3);
+  const todo = kind === "todo";
 
   function change(text: string) {
-    // "[ ] " at the start turns the line into a todo, like Markdown task lists.
+    // "[ ] " at the start turns the line into a todo, as in Markdown task lists.
     if (TODO_PREFIX.test(text)) {
       setKindState("todo");
       return setDraft(text.replace(TODO_PREFIX, ""));
@@ -172,27 +253,37 @@ function AddLine({ theme, workspaceId, update }: Pick<ListProps, "theme" | "work
     if (!draft.trim()) return;
     const text = draft;
     setDraft("");
-    setFlash((n) => n + 1);
     void update((m) => addItem(m, workspaceId, text, newId(), kind));
   }
   const flip = () => setKindState((k) => (k === "todo" ? "note" : "todo"));
 
   return (
-    <Animated.View
+    <View
       style={{
-        marginTop: 6,
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
-        paddingHorizontal: 10,
-        borderRadius: 9,
-        borderWidth: 1,
-        borderColor: glow.interpolate({ inputRange: [0, 1], outputRange: [c.statusSuccess, c.border] }),
+        gap: 9,
+        marginTop: 2,
+        paddingVertical: 4,
+        paddingHorizontal: 6,
+        marginHorizontal: -6,
+        borderRadius: 7,
+        backgroundColor: focused ? c.surface2 : "transparent",
       }}
     >
-      <Squish accessibilityRole="button" accessibilityLabel={kind === "todo" ? "할 일로 추가 중, 눌러서 메모로" : "메모로 추가 중, 눌러서 할 일로"} onPress={flip} hitSlop={8}>
+      <Squish
+        accessibilityRole="button"
+        accessibilityLabel={todo ? "할 일로 추가 중. 눌러서 메모로" : "메모로 추가 중. 눌러서 할 일로"}
+        onPress={flip}
+        hitSlop={8}
+        style={{ width: 15, height: lh, alignItems: "center", justifyContent: "center" }}
+      >
         <Animated.View style={{ transform: [{ scale: kindPop }] }}>
-          <Icon name={kind === "todo" ? "Square" : "Dot"} size={16} color={kind === "todo" ? c.statusWarning : c.foregroundMuted} />
+          {todo ? (
+            <View style={{ width: 15, height: 15, borderRadius: 4, borderWidth: 1.5, borderColor: c.foregroundMuted, borderStyle: "dashed" }} />
+          ) : (
+            <Icon name="Plus" size={14} color={c.foregroundMuted} />
+          )}
         </Animated.View>
       </Squish>
       <TextInput
@@ -200,24 +291,32 @@ function AddLine({ theme, workspaceId, update }: Pick<ListProps, "theme" | "work
         onChangeText={change}
         onSubmitEditing={add}
         submitBehavior="submit"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onKeyPress={(e) => {
-          if (Platform.OS === "web" && e.nativeEvent.key === "Tab") {
+          if (web && e.nativeEvent.key === "Tab") {
             e.preventDefault();
             flip();
           }
         }}
-        placeholder={kind === "todo" ? "할 일 추가 · Enter" : "메모 추가 · Enter · Tab으로 할 일"}
+        placeholder={todo ? "할 일 추가" : (placeholder ?? "메모 추가")}
         placeholderTextColor={c.foregroundMuted}
         accessibilityLabel="메모 줄 추가"
-        style={{ flex: 1, paddingVertical: 8, color: c.foreground, fontSize: 16 }}
+        style={[bare, { flex: 1, color: c.foreground, fontSize: fs, lineHeight: lh, minHeight: lh }]}
       />
-    </Animated.View>
+      {web && focused ? (
+        <Text style={{ color: c.foregroundMuted, fontSize: sm - 1, borderWidth: 1, borderColor: c.border, borderRadius: 4, paddingHorizontal: 4 }}>
+          Tab {todo ? "메모" : "할 일"}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
 /** "1/3" with a mini bar that eases; bursts and says so when the last todo is done. */
 export function Progress({ theme, items }: { theme: PluginTheme; items: readonly MemoItem[] | undefined }) {
   const c = theme.colors;
+  const { sm } = metrics(theme);
   const { done, total } = progress(items);
   const all = total > 0 && done === total;
   const fill = useEased(total ? done / total : 0);
@@ -231,21 +330,20 @@ export function Progress({ theme, items }: { theme: PluginTheme; items: readonly
   if (!total) return null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: c.surface2, overflow: "hidden" }}>
+      <View style={{ width: 28, height: 3, borderRadius: 2, backgroundColor: c.border, overflow: "hidden" }}>
         <Animated.View
           style={{
-            height: 4,
-            borderRadius: 2,
-            backgroundColor: all ? c.statusSuccess : c.statusWarning,
+            height: 3,
+            backgroundColor: all ? c.statusSuccess : c.foregroundMuted,
             width: fill.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
           }}
         />
       </View>
       <Animated.View style={{ transform: [{ scale: pop }] }}>
-        <Text style={{ color: all ? c.statusSuccess : c.foregroundMuted, fontSize: theme.fontSize?.sm ?? 12, fontVariant: ["tabular-nums"] }}>
-          {all ? "다 했어요" : `${done}/${total}`}
+        <Text style={{ color: all ? c.statusSuccess : c.foregroundMuted, fontSize: sm, fontVariant: ["tabular-nums"] }}>
+          {done}/{total}
         </Text>
-        <Burst fire={party} color={c.statusSuccess} radius={26} />
+        <Burst fire={party} color={c.statusSuccess} radius={22} />
       </Animated.View>
     </View>
   );
