@@ -30,20 +30,19 @@ function mapItem(memos: Memos, workspaceId: string, id: string, fn: (i: MemoItem
   return withItems(memos, workspaceId, items);
 }
 
-export function addItem(
-  memos: Memos,
-  workspaceId: string,
+/** A new line, or null when `text` is blank. */
+export function newItem(
   text: string,
   id: string,
   kind: MemoKind,
   at?: number,
   { done = false, indent = 0 }: { done?: boolean; indent?: number } = {},
-): Memos {
+): MemoItem | null {
   // Only the ends: a line keeps the breaks typed inside it.
   const trimmed = text.trim();
-  if (!trimmed) return memos;
+  if (!trimmed) return null;
   const level = clampIndent(indent);
-  const item: MemoItem = {
+  return {
     id,
     kind,
     text: trimmed,
@@ -51,7 +50,27 @@ export function addItem(
     ...(at === undefined ? {} : { at }),
     ...(level ? { indent: level } : {}),
   };
-  return withItems(memos, workspaceId, [...(memos[workspaceId] ?? []), item]);
+}
+
+export function addItem(
+  memos: Memos,
+  workspaceId: string,
+  text: string,
+  id: string,
+  kind: MemoKind,
+  at?: number,
+  opts?: { done?: boolean; indent?: number },
+): Memos {
+  const item = newItem(text, id, kind, at, opts);
+  return item ? withItems(memos, workspaceId, [...(memos[workspaceId] ?? []), item]) : memos;
+}
+
+/** Puts `item` right after line `afterId`: first when null, last when that line is gone. */
+export function insertItem(memos: Memos, workspaceId: string, afterId: string | null, item: MemoItem | null): Memos {
+  if (!item) return memos;
+  const items = memos[workspaceId] ?? [];
+  const at = afterId === null ? 0 : items.findIndex((i) => i.id === afterId) + 1 || items.length;
+  return withItems(memos, workspaceId, [...items.slice(0, at), item, ...items.slice(at)]);
 }
 
 export const toggleItem = (memos: Memos, workspaceId: string, id: string) =>

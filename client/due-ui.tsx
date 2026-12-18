@@ -28,7 +28,7 @@ export function dueLabel(iso: string, now: Date, t: T, locale: string) {
   return `${d.toLocaleDateString(locale, { month: "numeric", day: "numeric" })} ${time}`;
 }
 
-/** The due line under a todo: time (press to change) and a bell that toggles the reminder. */
+/** The due line under a todo: time (press to change), a bell that toggles the reminder, and an X when `onClear` is set. */
 export function DueChip({
   theme,
   item,
@@ -36,13 +36,15 @@ export function DueChip({
   locale,
   onEdit,
   onToggleRemind,
+  onClear,
 }: {
   theme: PluginTheme;
-  item: MemoItem;
+  item: Pick<MemoItem, "due" | "remind" | "done">;
   t: T;
   locale: string;
-  onEdit(): void;
+  onEdit?(): void;
   onToggleRemind(): void;
+  onClear?(): void;
 }) {
   const c = theme.colors;
   const now = useNow(30_000);
@@ -53,7 +55,7 @@ export function DueChip({
   const sm = (theme.fontSize?.sm ?? 12) - 1;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 1 }}>
-      <Squish accessibilityRole="button" accessibilityLabel={t("due")} onPress={onEdit} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <Squish accessibilityRole="button" accessibilityLabel={t("due")} onPress={onEdit} disabled={!onEdit} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <Icon name="Clock" size={11} color={color} />
         <Text style={{ color, fontSize: sm, fontVariant: ["tabular-nums"] }}>{dueLabel(item.due, now, t, locale)}</Text>
       </Squish>
@@ -68,6 +70,11 @@ export function DueChip({
           <Icon name={item.remind ? "BellRing" : "BellOff"} size={11} color={item.remind ? c.statusWarning : c.foregroundMuted} />
         </Animated.View>
       </Squish>
+      {onClear ? (
+        <Squish accessibilityRole="button" accessibilityLabel={t("slashClearDue")} onPress={onClear} hitSlop={6}>
+          <Icon name="X" size={11} color={c.foregroundMuted} />
+        </Squish>
+      ) : null}
     </View>
   );
 }

@@ -4,10 +4,12 @@ import {
   addItem,
   clearDone,
   editItem,
+  insertItem,
   joinLines,
   type Memos,
   mergeLines,
   migrateFromV1,
+  newItem,
   openCount,
   preview,
   progress,
@@ -178,4 +180,18 @@ test("merging uses the line's current draft and keeps the target's kind, even a 
 test("merging with a missing line changes nothing", () => {
   const m: Memos = { ws1: [note("a", "x")] };
   assert.equal(mergeLines(m, "ws1", "a", "gone", "y"), m);
+});
+
+test("inserting a line puts it right after the given line, first for null, last when that line is gone", () => {
+  const memos: Memos = { ws: [note("a", "one"), note("b", "two")] };
+  const ids = (m: Memos) => m.ws.map((i) => i.id);
+  assert.deepEqual(ids(insertItem(memos, "ws", "a", newItem("mid", "n", "note"))), ["a", "n", "b"]);
+  assert.deepEqual(ids(insertItem(memos, "ws", null, newItem("top", "n", "note"))), ["n", "a", "b"]);
+  assert.deepEqual(ids(insertItem(memos, "ws", "gone", newItem("end", "n", "note"))), ["a", "b", "n"]);
+  assert.deepEqual(insertItem({}, "ws", null, newItem(" x ", "n", "todo", undefined, { indent: 2 })).ws, [{ ...todo("n", "x"), indent: 2 }]);
+});
+
+test("inserting a blank line changes nothing", () => {
+  const memos: Memos = { ws: [note("a", "one")] };
+  assert.equal(insertItem(memos, "ws", "a", newItem("  ", "n", "note")), memos);
 });

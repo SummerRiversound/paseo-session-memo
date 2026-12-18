@@ -6,12 +6,13 @@ import { blockPrefix, clampIndent, isMultiLinePaste, type LineType, lineType, nu
 import { parseInline } from "../shared/inline-md";
 import { matchRanges } from "../shared/query";
 import {
-  addItem,
   editItem,
+  insertItem,
   joinLines,
   type MemoItem,
   mergeLines,
   type Memos,
+  newItem,
   progress,
   removeItem,
   setBlock,
@@ -21,7 +22,7 @@ import {
   toggleItem,
 } from "../shared/memo-ops";
 import { DueChip, DueEditor } from "./due-ui";
-import { blockText, type Choice, choiceIcon, INDENT_STEP, type LineKey, useLineInput } from "./line-input";
+import { blockText, choiceIcon, INDENT_STEP, type LineKey, useLineInput } from "./line-input";
 import { bare } from "./styles";
 import { type T, useT } from "./messages";
 import { Appear, Burst, Squish, useEased, useExit, usePop, useSweep } from "./motion";
@@ -52,13 +53,25 @@ interface ListProps {
   highlight?: readonly string[];
 }
 
+/** The type a new line below gets: headings stand alone, lists, todos and quotes carry on. */
+const nextType = (type: LineType): LineType => (type === "h1" || type === "h2" || type === "h3" ? "bullet" : type);
+
+/**
+ * The line Enter opened between rows. It is not stored until it has text: `after` is the line it goes
+ * after (null: the top), `fallback` where it shows while `after` is still being saved.
+ */
+type Opened = { after: string | null; fallback: string | null; n: number; text: string; type: LineType; indent: number };
+
 export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal, highlight }: ListProps) {
   const numbers = numbering(items);
   // The row the keyboard moved into: its text and caret, since a merge is not stored yet.
   const [edit, setEdit] = useState<{ id: string; n: number; at?: EditAt } | null>(null);
   const [addFocus, setAddFocus] = useState(0);
+  const [opened, setOpened] = useState<Opened | null>(null);
   const editRow = (item: MemoItem, at?: EditAt) => setEdit((e) => ({ id: item.id, n: (e?.n ?? 0) + 1, at }));
   const toAdd = () => setAddFocus((n) => n + 1);
+  const has = (id: string | null) => id !== null && items.some((i) => i.id === id);
+  const anchor = !opened ? undefined : has(opened.after) ? opened.after : has(opened.fallback) ? opened.fallback : null;
 
   function rowKey(i: number, key: LineKey, draft: string) {
     const prev = items[i - 1];
@@ -74,6 +87,24 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
     editRow(prev, { text: joinLines(prev, item, draft), caret: prev.text.length });
     return true;
   }
+  /** Enter on row `i`: a new line below with `tail` (the text after the caret), or above when `tail` is null. */
+  function rowEnter(i: number, tail: string | null) {
+    const item = items[i];
+    const prev = items[i - 1]?.id ?? null;
+    const at = tail === null ? { after: prev, fallback: null } : { after: item.id, fallback: prev };
+    setOpened((o) => ({ ...at, n: (o?.n ?? 0) + 1, text: tail ?? "", type: nextType(lineType(item)), indent: item.indent ?? 0 }));
+  }
+  function openedKey(key: LineKey, draft: string) {
+    const i = items.findIndex((x) => x.id === anchor);
+    const above = items[i];
+    if (key === "down") return items[i + 1] ? (editRow(items[i + 1]), true) : (toAdd(), true);
+    if (key === "back" && draft) return false;
+    if (!above) return false;
+    // Moving off with text saves it on blur; an empty line just goes.
+    if (key === "back") setOpened(null);
+    editRow(above);
+    return true;
+  }
   function addKey(key: LineKey, draft: string) {
     const last = items[items.length - 1];
     if (!last || key === "down" || (key === "back" && draft)) return false;
@@ -81,28 +112,51 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
     return true;
   }
 
+  const openedLine = opened ? (
+    <AddLine
+      key="opened"
+      theme={theme}
+      workspaceId={workspaceId}
+      update={update}
+      onInsert={onInsert}
+      refocus={opened.n}
+      onLineKey={openedKey}
+      after={opened.after}
+      initial={opened}
+      onAdded={(id) => setOpened((o) => o && { ...o, after: id, fallback: anchor ?? null })}
+      onClose={() => setOpened(null)}
+    />
+  ) : null;
+  const rows: ReactNode[] = anchor === null ? [openedLine] : [];
+  items.forEach((item, i) => {
+    rows.push(
+      <Appear key={item.id} delay={Math.min(i, 8) * 24}>
+        <Row
+          theme={theme}
+          workspaceId={workspaceId}
+          item={item}
+          number={numbers[i]}
+          update={update}
+          onInsert={onInsert}
+          highlight={highlight}
+          editSignal={edit?.id === item.id ? edit.n : undefined}
+          editAt={edit?.id === item.id ? edit.at : undefined}
+          onLineKey={(key, draft) => rowKey(i, key, draft)}
+          onEnter={(tail) => rowEnter(i, tail)}
+        />
+      </Appear>,
+    );
+    if (item.id === anchor) rows.push(openedLine);
+  });
+
   return (
     <View>
-      {items.map((item, i) => (
-        <Appear key={item.id} delay={Math.min(i, 8) * 24}>
-          <Row
-            theme={theme}
-            workspaceId={workspaceId}
-            item={item}
-            number={numbers[i]}
-            update={update}
-            onInsert={onInsert}
-            highlight={highlight}
-            editSignal={edit?.id === item.id ? edit.n : undefined}
-            editAt={edit?.id === item.id ? edit.at : undefined}
-            onLineKey={(key, draft) => rowKey(i, key, draft)}
-          />
-        </Appear>
-      ))}
+      {rows}
       <AddLine
         theme={theme}
         workspaceId={workspaceId}
         update={update}
+        onInsert={onInsert}
         placeholder={placeholder}
         focusSignal={focusSignal}
         refocus={addFocus}
@@ -218,12 +272,14 @@ type RowProps = Omit<ListProps, "items" | "placeholder" | "focusSignal"> & {
   editAt?: EditAt;
   /** Backspace at the start, ↑ or ↓ at the edge, with the line's draft; true when the list moved. */
   onLineKey?(key: LineKey, draft: string): boolean;
+  /** Enter, after the row saved the text before the caret: `tail` is the text after it, null for a line above. */
+  onEnter?(tail: string | null): void;
 };
 
 /** `item` rewritten as `type`, by the same rule the stored edit uses. */
 const asType = (item: MemoItem, type: LineType) => setBlock({ x: [item] }, "x", item.id, type).x[0];
 
-export function Row({ theme, workspaceId, item, number, update, onInsert, highlight, trailing, focused, editSignal, editAt, onLineKey }: RowProps) {
+export function Row({ theme, workspaceId, item, number, update, onInsert, highlight, trailing, focused, editSignal, editAt, onLineKey, onEnter }: RowProps) {
   const c = theme.colors;
   const { t, locale } = useT();
   const [hover, setHover] = useState(false);
@@ -261,34 +317,54 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
     setCaret(at);
     setEditing(true);
   }
-  function end(keep: boolean) {
+  function end(keep: boolean, text = draft) {
     if (!live.current) return;
     live.current = false;
     setEditing(false);
-    if (keep && draft !== item.text) void update((m) => editItem(m, workspaceId, item.id, draft));
+    if (keep && text !== item.text) void update((m) => editItem(m, workspaceId, item.id, text));
   }
-  const save = () => end(true);
   const line = useLineInput(theme, {
     value: draft,
     onChangeText: setDraft,
-    // Enter saves and moves on, to the next line or the add line, as the arrows do.
-    onSubmit: () => (onLineKey?.("down", draft), save()),
-    onBlur: save,
+    onSubmit(at) {
+      if (!onEnter) return end(true);
+      // A caret inside the "# " prefix counts as the start of the line.
+      const start = todo ? 0 : draft.length - parseBlock(draft).body.length;
+      const pos = Math.max(at, start);
+      const tail = draft.slice(pos);
+      // At the start of a written line: a new empty line above, as Enter at a line's start does in editors.
+      if (pos === start && tail.trim()) return end(true), onEnter(null);
+      end(true, draft.slice(0, pos));
+      onEnter(tail.trimStart());
+    },
+    onBlur: (text) => end(true, text),
     onEscape: () => (setDraft(item.text), end(false)),
     // Backspace hands the draft to the list (merged or dropped there); arrows save it first.
     onLineKey: onLineKey && ((key) => onLineKey(key, draft) && (end(key !== "back"), true)),
     selection: caret === undefined ? undefined : { start: caret, end: caret },
-    onPick(choice: Choice, fromMenu) {
-      // From the menu the field holds only the `/query`, so the line keeps its stored text.
-      const base = fromMenu || !draft.trim() ? item.text : draft;
+    line: { todo, done: todo ? item.done : undefined, hasDue: !!item.due, remind: !!item.remind, insert: !!onInsert, remove: true },
+    onPick(p, text) {
+      // A line emptied down to the `/query` keeps its stored text.
+      const base = (text ?? draft).trim() ? (text ?? draft) : item.text;
       const keep = (m: Memos) => (base === item.text ? m : editItem(m, workspaceId, item.id, base));
-      if (choice === "indent" || choice === "outdent") {
-        const level = (item.indent ?? 0) + (choice === "indent" ? 1 : -1);
-        setDraft(base);
-        return void update((m) => setIndent(keep(m), workspaceId, item.id, level));
+      const on = (edit: (m: Memos) => Memos) => (setDraft(base), void update((m) => edit(keep(m))));
+      if (p instanceof Date) {
+        // A due time makes a note a todo.
+        setDraft(asType({ ...item, text: base.trim() }, "todo").text);
+        return void update((m) => setDue(setBlock(keep(m), workspaceId, item.id, "todo"), workspaceId, item.id, p.toISOString(), !!item.remind));
       }
-      setDraft(asType({ ...item, text: base.trim() }, choice).text);
-      void update((m) => setBlock(keep(m), workspaceId, item.id, choice));
+      if (p === "indent" || p === "outdent") return on((m) => setIndent(m, workspaceId, item.id, (item.indent ?? 0) + (p === "indent" ? 1 : -1)));
+      if (p === "clearDue") return on((m) => setDue(m, workspaceId, item.id, null, false));
+      if (p === "remindOn" || p === "remindOff") return on((m) => setDue(m, workspaceId, item.id, item.due ?? null, p === "remindOn"));
+      if (p === "done" || p === "undone") return on((m) => toggleItem(m, workspaceId, item.id));
+      if (p === "insert") return end(true, base), onInsert?.(base);
+      if (p === "delete") {
+        live.current = false;
+        setEditing(false);
+        return exit.leave(() => void update((m) => removeItem(m, workspaceId, item.id)));
+      }
+      setDraft(asType({ ...item, text: base.trim() }, p).text);
+      void update((m) => setBlock(keep(m), workspaceId, item.id, p));
     },
     onDone() {
       if (!todo) return false;
@@ -342,6 +418,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
           {editing ? (
             <>
               <TextInput
+                ref={line.ref}
                 {...inputProps}
                 autoFocus
                 accessibilityLabel={t("editLine")}
@@ -439,29 +516,45 @@ function AddLine({
   theme,
   workspaceId,
   update,
+  onInsert,
   placeholder,
   focusSignal,
   refocus,
   onLineKey,
-}: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder" | "focusSignal"> & {
+  after,
+  initial,
+  onAdded,
+  onClose,
+}: Pick<ListProps, "theme" | "workspaceId" | "update" | "onInsert" | "placeholder" | "focusSignal"> & {
   /** Focuses the add line each time this changes (the keyboard moved down into it). */
   refocus: number;
   onLineKey(key: LineKey, draft: string): boolean;
+  /** Set for a line opened between rows: its lines go after this one (null: the top). */
+  after?: string | null;
+  /** The opened line's starting text (caret at its start), type and indent. */
+  initial?: { text: string; type: LineType; indent: number };
+  /** An opened line added `id` and goes on after it. */
+  onAdded?(id: string): void;
+  /** An opened line lost focus or Escape was pressed; it saved what it had. */
+  onClose?(): void;
 }) {
   const c = theme.colors;
-  const { t } = useT();
+  const { t, locale } = useT();
   const { sm } = metrics(theme);
+  const between = after !== undefined;
   // The type and indent the next line gets; shown by the leading glyph and the line's offset.
-  const [type, setType] = useState<LineType>("bullet");
-  const [indent, setIndentState] = useState(0);
-  const [draft, setDraft] = useState("");
+  const [type, setType] = useState<LineType>(initial?.type ?? "bullet");
+  const [indent, setIndentState] = useState(initial?.indent ?? 0);
+  const [draft, setDraft] = useState(initial?.text ?? "");
+  const [start, setStart] = useState<number | undefined>(initial?.text ? 0 : undefined);
+  // A due time picked from the `/` menu for the line being written; the line is added as a todo with it.
+  const [pending, setPending] = useState<{ due: string; remind: boolean } | null>(null);
   const kindPop = usePop(type, 1.3);
   const todo = type === "todo";
   const text = blockText(theme, type);
-  const input = useRef<TextInput>(null);
   useEffect(() => {
-    if (focusSignal !== undefined || refocus) input.current?.focus();
-  }, [focusSignal, refocus]);
+    if (start !== undefined) setStart(undefined);
+  }, [start]);
 
   function change(next: string) {
     if (isMultiLinePaste(draft, next)) return paste(next);
@@ -473,6 +566,19 @@ function AddLine({
     setDraft(next);
   }
   const lineText = (body: string) => (todo ? body.trim() : blockPrefix(type) + body.trim());
+  /** Stores `rows` in order: after `after` for an opened line, else at the end. */
+  function put(rows: MemoItem[], due?: { due: string; remind: boolean } | null) {
+    void update((m) => {
+      // "" names no line, so the add line appends.
+      let prev = after === undefined ? "" : after;
+      return rows.reduce((acc, row) => {
+        const next = insertItem(acc, workspaceId, prev, row);
+        prev = row.id;
+        return due ? setDue(next, workspaceId, row.id, due.due, due.remind) : next;
+      }, m);
+    });
+    if (rows.length) onAdded?.(rows[rows.length - 1].id);
+  }
   /** Each pasted line becomes its own line; text already in the field joins the first. */
   function paste(all: string) {
     const lines = splitPaste(all);
@@ -483,29 +589,47 @@ function AddLine({
       lines[0] = { ...first, kind: todo ? "todo" : "note", text: lineText(first.text) };
     }
     const at = Date.now();
-    const rows = lines.map((l) => ({ ...l, id: newId(), indent: clampIndent(indent + l.indent) }));
-    void update((m) => rows.reduce((acc, l) => addItem(acc, workspaceId, l.text, l.id, l.kind, at, l), m));
+    put(lines.flatMap((l) => newItem(l.text, newId(), l.kind, at, { done: l.done, indent: clampIndent(indent + l.indent) }) ?? []));
   }
-  function add() {
-    if (!draft.trim()) return;
-    const body = draft;
+  function add(body = draft) {
+    if (!body.trim()) return;
     setDraft("");
+    setPending(null);
     // Headings stand alone; lists, todos and quotes carry on to the next line.
-    if (type === "h1" || type === "h2" || type === "h3") setType("bullet");
-    void update((m) => addItem(m, workspaceId, lineText(body), newId(), todo ? "todo" : "note", Date.now(), { indent }));
+    setType(nextType);
+    put([newItem(lineText(body), newId(), todo ? "todo" : "note", Date.now(), { indent })!], todo ? pending : null);
   }
-  const flip = () => setType((k) => (k === "todo" ? "bullet" : "todo"));
+  /** An opened line keeps what was typed and goes away. */
+  const close = (body: string) => (add(body), onClose?.());
+  const flip = () => {
+    setPending(null);
+    setType((k) => (k === "todo" ? "bullet" : "todo"));
+  };
 
   const line = useLineInput(theme, {
     value: draft,
     onChangeText: change,
-    onSubmit: add,
-    onPick(choice: Choice, fromMenu) {
-      if (fromMenu) setDraft("");
-      if (choice === "indent" || choice === "outdent") setIndentState((n) => clampIndent(n + (choice === "indent" ? 1 : -1)));
-      else setType(choice);
-      // After the press has moved focus off the field (web).
-      if (fromMenu) setTimeout(() => input.current?.focus(), 0);
+    onSubmit: () => add(),
+    onBlur: between ? close : undefined,
+    onEscape: between ? () => close(draft) : undefined,
+    selection: start === undefined ? undefined : { start, end: start },
+    line: { todo, hasDue: todo && !!pending, remind: !!pending?.remind, insert: !!onInsert, remove: false },
+    onPick(p, body) {
+      if (p instanceof Date) {
+        setType("todo");
+        return setPending((d) => ({ due: p.toISOString(), remind: d?.remind ?? false }));
+      }
+      if (p === "clearDue") return setPending(null);
+      if (p === "remindOn" || p === "remindOff") return setPending((d) => d && { ...d, remind: p === "remindOn" });
+      if (p === "insert") {
+        const said = (body ?? draft).trim();
+        setDraft("");
+        return void (said && onInsert?.(said));
+      }
+      if (p === "done" || p === "undone" || p === "delete") return;
+      if (p === "indent" || p === "outdent") return setIndentState((n) => clampIndent(n + (p === "indent" ? 1 : -1)));
+      if (p !== "todo") setPending(null);
+      setType(p);
     },
     onDone: () => (setType("todo"), true),
     onLineKey(key) {
@@ -522,9 +646,13 @@ function AddLine({
   });
   const { style: growStyle, ...inputProps } = line.props;
   const focused = line.focused;
+  const input = line.ref;
+  useEffect(() => {
+    if (focusSignal !== undefined || refocus) input.current?.focus();
+  }, [focusSignal, refocus]);
 
   return (
-    <View style={{ marginTop: 2, paddingLeft: indent * INDENT_STEP }}>
+    <View style={{ marginTop: between ? 0 : 2, paddingLeft: indent * INDENT_STEP }}>
       <View
         style={{
           flexDirection: "row",
@@ -552,14 +680,26 @@ function AddLine({
             )}
           </Animated.View>
         </Squish>
-        <TextInput
-          ref={input}
-          {...inputProps}
-          placeholder={todo ? t("addTodo") : (placeholder ?? t("addNote"))}
-          placeholderTextColor={c.foregroundMuted}
-          accessibilityLabel={t("addLine")}
-          style={[bare, { flex: 1, color: c.foreground, ...text }, growStyle]}
-        />
+        <View style={{ flex: 1 }}>
+          <TextInput
+            ref={input}
+            {...inputProps}
+            placeholder={todo ? t("addTodo") : (placeholder ?? t("addNote"))}
+            placeholderTextColor={c.foregroundMuted}
+            accessibilityLabel={t("addLine")}
+            style={[bare, { color: c.foreground, ...text }, growStyle]}
+          />
+          {todo && pending ? (
+            <DueChip
+              theme={theme}
+              item={{ ...pending, done: false }}
+              t={t}
+              locale={locale}
+              onToggleRemind={() => setPending((d) => d && { ...d, remind: !d.remind })}
+              onClear={() => setPending(null)}
+            />
+          ) : null}
+        </View>
         {web && focused && !draft ? (
           <Text style={{ alignSelf: "center", color: c.foregroundMuted, fontSize: sm - 1, borderWidth: 1, borderColor: c.border, borderRadius: 4, paddingHorizontal: 4 }}>
             {t("slashHint")}
