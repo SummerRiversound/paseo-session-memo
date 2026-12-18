@@ -7,6 +7,7 @@ import {
   type PluginWorkspaceRowBadgeItemProps,
   useAgent,
   useActionHandler,
+  useComposers,
   useWorkspace,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
@@ -44,6 +45,7 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   const workspaceId = useAgent(agentId, (a) => a.workspaceId);
   const { memos, update } = useMemos();
   const focus = useCard(agentId);
+  const [composer] = useComposers({ agentId });
   const open = focus !== undefined;
   const turn = useEased(open ? 1 : 0, 200);
   const items = (workspaceId && memos?.[workspaceId]) || [];
@@ -79,6 +81,7 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
             workspaceId={workspaceId}
             items={items}
             update={update}
+            onInsert={composer ? (text) => (composer.insertText(text), void composer.focus()) : undefined}
             placeholder={t("sessionPlaceholder")}
             focusSignal={focus || undefined}
           />
