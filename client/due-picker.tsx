@@ -121,6 +121,13 @@ export function DuePicker({
   const [hi, setHi] = useState(0);
   const [cal, setCal] = useState(false);
   const [beforeOpen, setBeforeOpen] = useState(false);
+  const imeEscape = useRef(false);
+  const input = useRef<TextInput>(null);
+  // react-native-web's Modal moves focus to its own frame after mounting, past autoFocus: take it back.
+  useEffect(() => {
+    const id = setTimeout(() => input.current?.focus(), 0);
+    return () => clearTimeout(id);
+  }, []);
   const current = value?.due ? new Date(value.due) : null;
   // A new due reminds by default; an existing one keeps its setting.
   const [remind, setRemind] = useState(current ? !!value?.remind : true);
@@ -227,7 +234,8 @@ export function DuePicker({
   const beforeLabel = t(BEFORE.find(([m]) => m === before)?.[1] ?? "remindAtTime");
 
   return (
-    <Modal transparent visible onRequestClose={onClose}>
+    // On web the Modal also closes on its own Escape (key up), which knows nothing of an IME.
+    <Modal transparent visible onRequestClose={() => (imeEscape.current ? (imeEscape.current = false) : onClose())}>
       <Pressable accessibilityLabel={t("pickerClose")} onPress={onClose} style={StyleSheet.absoluteFill} />
       <Animated.View
         onLayout={(e) => setHeight(Math.round(e.nativeEvent.layout.height))}
@@ -267,6 +275,7 @@ export function DuePicker({
                 setText(v);
                 setHi(0);
               }}
+              ref={input}
               autoFocus
               spellCheck={false}
               autoCorrect={false}
@@ -277,8 +286,8 @@ export function DuePicker({
               onSubmitEditing={() => choose(options[hiAt])}
               onKeyPress={(e) => {
                 const k = e.nativeEvent as unknown as KeyEvent;
-                // keyCode 229: an IME (Korean, Japanese…) is still composing.
-                if (k.isComposing || k.keyCode === 229) return;
+                // keyCode 229: an IME (Korean, Japanese…) is still composing; its Escape only cancels the syllable.
+                if (k.isComposing || k.keyCode === 229) return void (k.key === "Escape" && (imeEscape.current = true));
                 if (k.key === "ArrowDown" || k.key === "ArrowUp") {
                   e.preventDefault();
                   const n = options.length || 1;
