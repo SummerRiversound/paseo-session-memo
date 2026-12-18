@@ -12,6 +12,7 @@ import {
   ComposerPill,
   Icon,
   SidebarRow,
+  Shortcut,
   WorkspaceRowBadge,
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
@@ -74,6 +75,8 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
         <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
           <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
         </Squish>
+        {/* The keys that fold and unfold this card, as the user has them bound; nothing without a keyboard. */}
+        <Shortcut action={OPEN_ACTION} />
         <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }}>
           <Icon name="ChevronDown" size={15} color={c.foregroundMuted} />
         </Animated.View>
@@ -112,6 +115,10 @@ function pillLabel(t: T, items: readonly MemoItem[] | undefined, justFinished: b
   return t("pillPreview", { text: p.length > 14 ? `${p.slice(0, 14)}…` : p });
 }
 
+// shortcut: a tooltip takes plain text and the SDK gives neither the bound keys nor the OS, so this
+// names the default keys for both; upgrade when the SDK exposes an action's keys as text.
+const PILL_KEYS = "⌘⇧M / Ctrl+Shift+M";
+
 // E: a pill above the composer; always there so the first line can be added from the card it unfolds.
 export function MemoPill({ workspaceId, agentId }: PluginComposerPillItemProps) {
   const { t } = useT();
@@ -134,7 +141,7 @@ export function MemoPill({ workspaceId, agentId }: PluginComposerPillItemProps) 
   }, [open]);
   if (!workspaceId || !agentId || !memos) return null;
   return (
-    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => toggleCard(agentId)} />
+    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={`${t("pillTitle")} · ${PILL_KEYS}`} onPress={() => toggleCard(agentId)} />
   );
 }
 
