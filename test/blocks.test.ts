@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { insertedText, isMultiLinePaste, numbering, parseBlock, splitPaste } from "../shared/blocks.ts";
+import { caretOnFirstLine, caretOnLastLine, insertedText, isMultiLinePaste, numbering, parseBlock, splitPaste } from "../shared/blocks.ts";
 
 test("a note's Markdown prefix gives its block type and the body after it", () => {
   assert.deepEqual(parseBlock("# Plan"), { type: "h1", body: "Plan" });
@@ -51,4 +51,12 @@ test("a paste of several lines is told apart from a typed line break", () => {
   assert.equal(isMultiLinePaste("note ", "note x\ny"), true);
   assert.equal(isMultiLinePaste("a", "a bc"), false, "a paste without a break stays one line");
   assert.equal(insertedText("aa", "aaa"), "a");
+});
+
+test("the caret is on a line's first line until a break comes before it, and on its last until one comes after", () => {
+  assert.equal(caretOnFirstLine("one\ntwo", 3), true);
+  assert.equal(caretOnFirstLine("one\ntwo", 4), false);
+  assert.equal(caretOnLastLine("one\ntwo", 3), false);
+  assert.equal(caretOnLastLine("one\ntwo", 4), true);
+  assert.equal(caretOnFirstLine("", 0) && caretOnLastLine("", 0), true);
 });

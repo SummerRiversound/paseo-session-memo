@@ -44,6 +44,13 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   const turn = useEased(open ? 1 : 0, 200);
   const items = (workspaceId && memos?.[workspaceId]) || [];
   const iconPop = usePop(items.length);
+  // Every fold (pill, shortcut, this header) goes through the card state, so it is caught here once:
+  // the cursor goes back to the prompt. Mounting folded, or hiding when the memo empties, is no fold.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (wasOpen.current && !open) composer?.focus().catch(() => {});
+    wasOpen.current = open;
+  }, [open]);
   if (!workspaceId || !memos || (!items.length && !open)) return null;
   const c = theme.colors;
   const title = items.length ? preview(items) : t("title");

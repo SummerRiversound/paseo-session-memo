@@ -1,9 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useActionHandler, useActionScope } from "@getpaseo/plugin/client";
 import { Icon, Shortcut } from "@getpaseo/plugin/client/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, type TextInputProps, type TextStyle, View } from "react-native";
-import type { BlockType, LineType } from "../shared/blocks";
+import { type BlockType, caretOnFirstLine, caretOnLastLine, type LineType } from "../shared/blocks";
 import { en } from "./locales";
 import { useT } from "./messages";
 
@@ -67,6 +67,9 @@ export function blockText(theme: PluginTheme, type: BlockType | "todo"): TextSty
   return { fontSize: base, lineHeight: Math.round(base * 1.5) };
 }
 
+export type LineKey = "back" | "up" | "down";
+type Selection = { start: number; end: number };
+
 type KeyEvent = {
   key: string;
   shiftKey?: boolean;
@@ -88,6 +91,13 @@ interface Options {
   onEscape?(): void;
   onFocus?(): void;
   onBlur?(): void;
+  /**
+   * Backspace at the very start, ↑ on the first line, ↓ on the last: moving across lines.
+   * Return false to leave the key to the field.
+   */
+  onLineKey?(key: LineKey): boolean;
+  /** Where the caret goes as the field mounts; pass it briefly, then undefined. */
+  selection?: Selection;
   /** Native: whether Return keeps the keyboard up (add line) or ends editing (row). */
   submitBehavior: "submit" | "blurAndSubmit";
   minHeight: number;
@@ -104,6 +114,9 @@ export function useLineInput(theme: PluginTheme, o: Options) {
   const [dismissed, setDismissed] = useState(false);
   const [sel, setSel] = useState(0);
   const [height, setHeight] = useState(0);
+  // The caret as last reported; null until the field reports one (an empty field has it at 0).
+  const caret = useRef<Selection | null>(null);
+  if (o.selection) caret.current = o.selection;
 
   const slash = o.value.startsWith("/");
   const q = o.value.slice(1).toLowerCase();
@@ -133,7 +146,9 @@ export function useLineInput(theme: PluginTheme, o: Options) {
     onSubmitEditing: web ? undefined : () => (open ? pick(current!.id) : o.onSubmit()),
     onFocus: () => (setFocused(true), o.onFocus?.()),
     // Leaving while the menu is open (a tap elsewhere) must not save the `/query` as the line.
-    onBlur: () => (setFocused(false), open ? o.onEscape?.() : o.onBlur?.()),
+    onBlur: () => ((caret.current = null), setFocused(false), open ? o.onEscape?.() : o.onBlur?.()),
+    onSelectionChange: (e) => void (caret.current = e.nativeEvent.selection),
+    selection: o.selection,
     onContentSizeChange: (e) => setHeight(e.nativeEvent.contentSize.height),
     onKeyPress: (e) => {
       const k = e.nativeEvent as unknown as KeyEvent;
@@ -148,9 +163,24 @@ export function useLineInput(theme: PluginTheme, o: Options) {
         if (k.key === "Escape") return stop(), setDismissed(true);
       }
       if (k.key === "Escape") return o.onEscape?.();
+      // keyCode 229: an IME (Korean, Japanese…) is still composing.
+      const plain = !k.shiftKey && !k.metaKey && !k.ctrlKey && !k.altKey && !k.isComposing && k.keyCode !== 229;
+      // Clamped: a value set from code (cleared after a pick) reports no new caret.
+      const at = caret.current ? Math.min(caret.current.start, o.value.length) : o.value ? null : 0;
+      const collapsed = !caret.current || caret.current.start === caret.current.end || !o.value;
+      if (!open && plain && at !== null && collapsed && o.onLineKey) {
+        const key =
+          k.key === "Backspace" && at === 0
+            ? "back"
+            : k.key === "ArrowUp" && caretOnFirstLine(o.value, at)
+              ? "up"
+              : k.key === "ArrowDown" && caretOnLastLine(o.value, at)
+                ? "down"
+                : null;
+        if (key && o.onLineKey(key)) return stop();
+      }
       if (!web) return;
       if (k.key === "Tab") return stop(), o.onPick(k.shiftKey ? "outdent" : "indent", false);
-      // keyCode 229: an IME (Korean, Japanese…) is still composing.
       if (k.key === "Enter" && !k.shiftKey && !k.metaKey && !k.ctrlKey && !k.altKey && !k.isComposing && k.keyCode !== 229) {
         return stop(), o.onSubmit();
       }

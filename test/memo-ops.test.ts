@@ -4,7 +4,9 @@ import {
   addItem,
   clearDone,
   editItem,
+  joinLines,
   type Memos,
+  mergeLines,
   migrateFromV1,
   openCount,
   preview,
@@ -157,4 +159,23 @@ test("every edit keeps a line's indent and creation time", () => {
 test("a pasted done todo is added done; a note is never added done", () => {
   assert.equal(addItem({}, "ws1", "x", "a", "todo", 1, { done: true }).ws1[0].done, true);
   assert.equal(addItem({}, "ws1", "x", "a", "note", 1, { done: true }).ws1[0].done, false);
+});
+
+test("merging a line into another appends its body without the block prefix and drops it", () => {
+  const m: Memos = { ws1: [note("a", "# Plan"), note("b", "> quoted"), note("c", "after")] };
+  const after = mergeLines(m, "ws1", "a", "b", "> quoted");
+  assert.deepEqual(after.ws1, [note("a", "# Planquoted"), note("c", "after")]);
+  assert.equal(joinLines(m.ws1[0], m.ws1[1], "> quoted"), "# Planquoted");
+});
+
+test("merging uses the line's current draft and keeps the target's kind, even a finished todo", () => {
+  const m: Memos = { ws1: [todo("a", "ship", true), note("b", "old")] };
+  assert.deepEqual(mergeLines(m, "ws1", "a", "b", " it").ws1, [todo("a", "ship it", true)]);
+  const n: Memos = { ws1: [note("a", "note"), todo("b", "# not a heading")] };
+  assert.deepEqual(mergeLines(n, "ws1", "a", "b", "# not a heading").ws1, [note("a", "note# not a heading")]);
+});
+
+test("merging with a missing line changes nothing", () => {
+  const m: Memos = { ws1: [note("a", "x")] };
+  assert.equal(mergeLines(m, "ws1", "a", "gone", "y"), m);
 });

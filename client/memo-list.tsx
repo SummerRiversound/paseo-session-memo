@@ -8,7 +8,9 @@ import { matchRanges } from "../shared/query";
 import {
   addItem,
   editItem,
+  joinLines,
   type MemoItem,
+  mergeLines,
   type Memos,
   progress,
   removeItem,
@@ -19,7 +21,7 @@ import {
   toggleItem,
 } from "../shared/memo-ops";
 import { DueChip, DueEditor } from "./due-ui";
-import { blockText, type Choice, choiceIcon, INDENT_STEP, useLineInput } from "./line-input";
+import { blockText, type Choice, choiceIcon, INDENT_STEP, type LineKey, useLineInput } from "./line-input";
 import { bare } from "./styles";
 import { type T, useT } from "./messages";
 import { Appear, Burst, Squish, useEased, useExit, usePop, useSweep } from "./motion";
@@ -52,17 +54,66 @@ interface ListProps {
 
 export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal, highlight }: ListProps) {
   const numbers = numbering(items);
+  // The row the keyboard moved into: its text and caret, since a merge is not stored yet.
+  const [edit, setEdit] = useState<{ id: string; n: number; at?: EditAt } | null>(null);
+  const [addFocus, setAddFocus] = useState(0);
+  const editRow = (item: MemoItem, at?: EditAt) => setEdit((e) => ({ id: item.id, n: (e?.n ?? 0) + 1, at }));
+  const toAdd = () => setAddFocus((n) => n + 1);
+
+  function rowKey(i: number, key: LineKey, draft: string) {
+    const prev = items[i - 1];
+    const item = items[i];
+    if (key === "up") return !!prev && (editRow(prev), true);
+    if (key === "down") return items[i + 1] ? (editRow(items[i + 1]), true) : (toAdd(), true);
+    if (!draft) {
+      void update((m) => removeItem(m, workspaceId, item.id));
+      return prev ? (editRow(prev), true) : (toAdd(), true);
+    }
+    if (!prev) return false;
+    void update((m) => mergeLines(m, workspaceId, prev.id, item.id, draft));
+    editRow(prev, { text: joinLines(prev, item, draft), caret: prev.text.length });
+    return true;
+  }
+  function addKey(key: LineKey, draft: string) {
+    const last = items[items.length - 1];
+    if (!last || key === "down" || (key === "back" && draft)) return false;
+    editRow(last);
+    return true;
+  }
+
   return (
     <View>
       {items.map((item, i) => (
         <Appear key={item.id} delay={Math.min(i, 8) * 24}>
-          <Row theme={theme} workspaceId={workspaceId} item={item} number={numbers[i]} update={update} onInsert={onInsert} highlight={highlight} />
+          <Row
+            theme={theme}
+            workspaceId={workspaceId}
+            item={item}
+            number={numbers[i]}
+            update={update}
+            onInsert={onInsert}
+            highlight={highlight}
+            editSignal={edit?.id === item.id ? edit.n : undefined}
+            editAt={edit?.id === item.id ? edit.at : undefined}
+            onLineKey={(key, draft) => rowKey(i, key, draft)}
+          />
         </Appear>
       ))}
-      <AddLine theme={theme} workspaceId={workspaceId} update={update} placeholder={placeholder} focusSignal={focusSignal} />
+      <AddLine
+        theme={theme}
+        workspaceId={workspaceId}
+        update={update}
+        placeholder={placeholder}
+        focusSignal={focusSignal}
+        refocus={addFocus}
+        onLineKey={addKey}
+      />
     </View>
   );
 }
+
+/** Text and caret a row starts editing with, when not its stored text with the caret at the end. */
+type EditAt = { text: string; caret: number };
 
 /** A soft amber wash for search matches; falls back to surface2 when the theme colour is not #rrggbb. */
 export function markColor(theme: PluginTheme) {
@@ -164,18 +215,24 @@ type RowProps = Omit<ListProps, "items" | "placeholder" | "focusSignal"> & {
   focused?: boolean;
   /** Starts editing each time this changes. */
   editSignal?: number;
+  editAt?: EditAt;
+  /** Backspace at the start, ↑ or ↓ at the edge, with the line's draft; true when the list moved. */
+  onLineKey?(key: LineKey, draft: string): boolean;
 };
 
 /** `item` rewritten as `type`, by the same rule the stored edit uses. */
 const asType = (item: MemoItem, type: LineType) => setBlock({ x: [item] }, "x", item.id, type).x[0];
 
-export function Row({ theme, workspaceId, item, number, update, onInsert, highlight, trailing, focused, editSignal }: RowProps) {
+export function Row({ theme, workspaceId, item, number, update, onInsert, highlight, trailing, focused, editSignal, editAt, onLineKey }: RowProps) {
   const c = theme.colors;
   const { t, locale } = useT();
   const [hover, setHover] = useState(false);
   const [editing, setEditing] = useState(false);
   const [dueOpen, setDueOpen] = useState(false);
   const [draft, setDraft] = useState(item.text);
+  const [caret, setCaret] = useState<number>();
+  // Set while an edit is open, so the blur that follows a save, an Escape or a move saves nothing.
+  const live = useRef(false);
   const kindPop = usePop(item.kind, 1.2);
   const strike = useSweep(item.done, 260);
   const exit = useExit();
@@ -191,20 +248,35 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
   useEffect(() => {
     // Only a new signal starts editing, not one that was already there when the row mounted.
     if (!editSignal || editSignal === firstSignal.current) return;
-    setDraft(item.text);
-    setEditing(true);
+    begin(editAt?.text, editAt?.caret);
   }, [editSignal]);
+  useEffect(() => {
+    // The caret is placed as the field mounts; after that it is the user's.
+    if (caret !== undefined) setCaret(undefined);
+  }, [caret]);
 
-  function save() {
-    setEditing(false);
-    if (draft !== item.text) void update((m) => editItem(m, workspaceId, item.id, draft));
+  function begin(text = item.text, at = text.length) {
+    live.current = true;
+    setDraft(text);
+    setCaret(at);
+    setEditing(true);
   }
+  function end(keep: boolean) {
+    if (!live.current) return;
+    live.current = false;
+    setEditing(false);
+    if (keep && draft !== item.text) void update((m) => editItem(m, workspaceId, item.id, draft));
+  }
+  const save = () => end(true);
   const line = useLineInput(theme, {
     value: draft,
     onChangeText: setDraft,
     onSubmit: save,
     onBlur: save,
-    onEscape: () => (setDraft(item.text), setEditing(false)),
+    onEscape: () => (setDraft(item.text), end(false)),
+    // Backspace hands the draft to the list (merged or dropped there); arrows save it first.
+    onLineKey: onLineKey && ((key) => onLineKey(key, draft) && (end(key !== "back"), true)),
+    selection: caret === undefined ? undefined : { start: caret, end: caret },
     onPick(choice: Choice, fromMenu) {
       // From the menu the field holds only the `/query`, so the line keeps its stored text.
       const base = fromMenu || !draft.trim() ? item.text : draft;
@@ -275,7 +347,7 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
               {line.menu}
             </>
           ) : (
-            <Pressable accessibilityHint={t("editHint")} onPress={() => { setDraft(item.text); setEditing(true); }}>
+            <Pressable accessibilityHint={t("editHint")} onPress={() => begin()}>
               <Inline
                 theme={theme}
                 text={body}
@@ -360,7 +432,19 @@ export function Row({ theme, workspaceId, item, number, update, onInsert, highli
 
 const TODO_PREFIX = /^\[\s?\]\s/;
 
-function AddLine({ theme, workspaceId, update, placeholder, focusSignal }: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder" | "focusSignal">) {
+function AddLine({
+  theme,
+  workspaceId,
+  update,
+  placeholder,
+  focusSignal,
+  refocus,
+  onLineKey,
+}: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder" | "focusSignal"> & {
+  /** Focuses the add line each time this changes (the keyboard moved down into it). */
+  refocus: number;
+  onLineKey(key: LineKey, draft: string): boolean;
+}) {
   const c = theme.colors;
   const { t } = useT();
   const { sm } = metrics(theme);
@@ -373,8 +457,8 @@ function AddLine({ theme, workspaceId, update, placeholder, focusSignal }: Pick<
   const text = blockText(theme, type);
   const input = useRef<TextInput>(null);
   useEffect(() => {
-    if (focusSignal !== undefined) input.current?.focus();
-  }, [focusSignal]);
+    if (focusSignal !== undefined || refocus) input.current?.focus();
+  }, [focusSignal, refocus]);
 
   function change(next: string) {
     if (isMultiLinePaste(draft, next)) return paste(next);
@@ -421,6 +505,15 @@ function AddLine({ theme, workspaceId, update, placeholder, focusSignal }: Pick<
       if (fromMenu) setTimeout(() => input.current?.focus(), 0);
     },
     onDone: () => (setType("todo"), true),
+    onLineKey(key) {
+      if (!onLineKey(key, draft)) return false;
+      // Leaving an empty add line by Backspace drops the type and indent it was about to get.
+      if (key === "back") {
+        setType("bullet");
+        setIndentState(0);
+      }
+      return true;
+    },
     submitBehavior: "submit",
     minHeight: text.lineHeight,
   });

@@ -80,3 +80,8 @@ export const isMultiLinePaste = (prev: string, next: string) => {
   const added = insertedText(prev, next);
   return added.length > 1 && added.includes("\n");
 };
+
+/** No line break before the caret: ↑ leaves the line here. */
+export const caretOnFirstLine = (text: string, pos: number) => !text.slice(0, pos).includes("\n");
+/** No line break after the caret: ↓ leaves the line here. */
+export const caretOnLastLine = (text: string, pos: number) => !text.slice(pos).includes("\n");

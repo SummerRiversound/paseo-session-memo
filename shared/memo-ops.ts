@@ -90,6 +90,18 @@ export const editItem = (memos: Memos, workspaceId: string, id: string, text: st
 export const removeItem = (memos: Memos, workspaceId: string, id: string) =>
   mapItem(memos, workspaceId, id, () => null);
 
+/** `into`'s text with `from`'s body (its current draft `text`, block prefix dropped) appended. */
+export const joinLines = (into: MemoItem, from: MemoItem, text: string) => into.text + (from.kind === "todo" ? text : parseBlock(text).body);
+
+/** Appends line `id` (as `text`) to line `intoId`, which keeps its kind, and drops it: Backspace at a line's start. */
+export function mergeLines(memos: Memos, workspaceId: string, intoId: string, id: string, text: string): Memos {
+  const items = memos[workspaceId] ?? [];
+  const into = items.find((i) => i.id === intoId);
+  const from = items.find((i) => i.id === id);
+  if (!into || !from) return memos;
+  return removeItem(editItem(memos, workspaceId, intoId, joinLines(into, from, text)), workspaceId, id);
+}
+
 export const removeWorkspace = (memos: Memos, workspaceId: string) => withItems(memos, workspaceId, []);
 
 /** Drops finished todos and keeps notes and open todos. */
