@@ -2,7 +2,7 @@ Nota da sessão guarda notas para cada espaço de trabalho: o que lembrar, ou fa
 
 ## Onde aparece
 
-- **Pílula Nota** acima do campo de mensagem: abre a nota da sessão. Digite uma linha e pressione Enter. Tab, ou começar a linha com `[ ] `, a transforma em tarefa. Ao passar o ponteiro sobre uma linha você pode editá-la, transformá-la em nota ou tarefa, colocá-la no prompt, definir um prazo ou excluí-la.
+- **Aba da nota**: a pílula Nota acima do campo de mensagem, ou ⌘⇧M (Ctrl+Shift+M no Windows e Linux), abre a nota da sessão no painel ao lado do chat com o cursor na linha de adicionar; as mesmas teclas fecham. Digite uma linha e pressione Enter. Tab, ou começar a linha com `[ ] `, a transforma em tarefa. Ao passar o ponteiro sobre uma linha você pode editá-la, transformá-la em nota ou tarefa, colocá-la no prompt, definir um prazo ou excluí-la. Limpar feitas e Limpar tudo removem linhas de uma vez após um segundo toque. As teclas mudam em Configurações → Atalhos.
 - **Cartão do chat** no fim de cada conversa: mostra a primeira linha e o progresso das tarefas. Toque para expandir.
 - **Nota da sessão** na barra lateral: mostra a nota de cada espaço de trabalho como cartões, com busca e filtros para sessões com tarefas pendentes e sessões fechadas. Cada cartão abre sua sessão. Notas de espaços fechados ficam até você excluí-las.
 - Cada linha de espaço de trabalho na barra lateral mostra quantas tarefas faltam.

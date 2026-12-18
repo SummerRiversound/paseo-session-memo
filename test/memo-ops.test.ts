@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   addItem,
+  clearDone,
   editItem,
   type Memos,
   migrateFromV1,
@@ -86,4 +87,10 @@ test("a due time and reminder attach to todos only, and clearing removes both", 
 test("turning a todo with a due time into a note drops the due time", () => {
   const m: Memos = { ws1: [{ ...todo("a", "t"), due: "2026-12-18T07:00:00.000Z", remind: true }] };
   assert.deepEqual(setKind(m, "ws1", "a", "note").ws1[0], note("a", "t"));
+});
+
+test("clearing done keeps notes and open todos, and drops the key when nothing is left", () => {
+  const m: Memos = { ws1: [note("n", "n"), todo("a", "a", true), todo("b", "b")], ws2: [todo("c", "c", true)] };
+  assert.deepEqual(clearDone(m, "ws1").ws1.map((i) => i.id), ["n", "b"]);
+  assert.equal(clearDone(m, "ws2").ws2, undefined);
 });

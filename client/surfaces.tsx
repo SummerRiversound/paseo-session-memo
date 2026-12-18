@@ -2,13 +2,12 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import {
   type PluginChatFooterItemProps,
   type PluginComposerPillItemProps,
-  type PluginComposerPillPopoverProps,
   type PluginScreenProps,
   type PluginSidebarItemProps,
   type PluginWorkspaceRowBadgeItemProps,
   useAgent,
-  useComposers,
   useWorkspace,
+  useWorkspaceLayout,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
 import {
@@ -22,7 +21,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, TextInput as RNTextInput, Text, View } from "react-native";
 import { type MemoItem, type Memos, openCount, preview, removeWorkspace } from "../shared/memo-ops";
+import { ConfirmButton, toggleMemo } from "./memo-panel";
 import { MemoList, Progress } from "./memo-list";
+import { bare } from "./styles";
 import { Appear, Squish, useEased, usePop } from "./motion";
 import { type T, useT } from "./messages";
 import { useMemos } from "./use-memos";
@@ -85,8 +86,9 @@ function pillLabel(t: T, items: readonly MemoItem[] | undefined, justFinished: b
 }
 
 // E: a pill above the composer; always there so the first line can be added from it.
-export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPillItemProps) {
+export function MemoPill({ workspaceId, agentId }: PluginComposerPillItemProps) {
   const { t } = useT();
+  const layout = useWorkspaceLayout(workspaceId ?? "");
   const { memos } = useMemos();
   const items = workspaceId && memos ? memos[workspaceId] : undefined;
   const open = openCount(items);
@@ -104,37 +106,7 @@ export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPi
   }, [open]);
   if (!workspaceId || !agentId || !memos) return null;
   return (
-    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => openPopover(MemoPopover)} />
-  );
-}
-
-export function MemoPopover({ theme, workspaceId, agentId, close, openScreen }: PluginComposerPillPopoverProps) {
-  const { t } = useT();
-  const { memos, update } = useMemos();
-  const [composer] = useComposers({ agentId: agentId ?? "" });
-  if (!workspaceId || !memos) return null;
-  const items = memos[workspaceId] ?? [];
-  const c = theme.colors;
-  const insert = composer
-    ? (text: string) => {
-        composer.insertText(text);
-        void composer.focus();
-        close();
-      }
-    : undefined;
-  return (
-    <View style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
-        <Text style={{ flex: 1, color: c.foregroundMuted, fontWeight: "500", fontSize: sm(theme) }}>{t("title")}</Text>
-        <Progress theme={theme} items={items} />
-        <Squish accessibilityRole="link" onPress={() => openScreen({ screenId: "memos" })} hitSlop={8}>
-          <Text style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>{t("overview")}</Text>
-        </Squish>
-      </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 12 }}>
-        <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} onInsert={insert} placeholder={t("sessionPlaceholder")} />
-      </ScrollView>
-    </View>
+    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => toggleMemo(layout)} />
   );
 }
 
@@ -232,7 +204,7 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
             placeholder={t("search")}
             placeholderTextColor={c.foregroundMuted}
             accessibilityLabel={t("search")}
-            style={{ flex: 1, paddingVertical: 7, color: c.foreground, fontSize: base(theme), borderWidth: 0, outlineWidth: 0, backgroundColor: "transparent" }}
+            style={{ flex: 1, paddingVertical: 7, color: c.foreground, fontSize: base(theme), ...bare }}
           />
         </View>
       </View>
@@ -311,11 +283,8 @@ function SessionCard({
             <Text style={{ color: c.accent, fontSize: sm(theme) }}>{t("openSession")}</Text>
           </Squish>
         ) : null}
-        {closed ? (
-          <Squish accessibilityRole="button" onPress={() => void update((m) => removeWorkspace(m, workspaceId))} hitSlop={8}>
-            <Text style={{ color: c.statusDanger, fontSize: sm(theme) }}>{t("clearMemo")}</Text>
-          </Squish>
-        ) : null}
+        <View style={{ flex: 1 }} />
+        <ConfirmButton theme={theme} label={t("clearMemo")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
       </View>
     </View>
   );

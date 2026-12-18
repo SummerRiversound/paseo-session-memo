@@ -16,6 +16,7 @@ import {
   toggleItem,
 } from "../shared/memo-ops";
 import { DueChip, DueEditor } from "./due-ui";
+import { bare } from "./styles";
 import { type T, useT } from "./messages";
 import { Appear, Burst, Squish, useEased, useExit, usePop, useSweep } from "./motion";
 import { newId } from "./use-memos";
@@ -25,7 +26,6 @@ type Update = (edit: (memos: Memos) => Memos) => Promise<void>;
 const web = Platform.OS === "web";
 const MONO = Platform.select({ web: "ui-monospace, SFMono-Regular, Menlo, monospace", ios: "Menlo", default: "monospace" });
 // Borderless field: the host TextInput draws its own box and focus ring, which doubled up here.
-const bare = { borderWidth: 0, backgroundColor: "transparent", outlineWidth: 0, padding: 0, margin: 0 } as const;
 
 function metrics(theme: PluginTheme) {
   const fs = theme.fontSize?.base ?? 14;
@@ -40,9 +40,11 @@ interface ListProps {
   /** Per-row "put this into the composer" action when set. */
   onInsert?(text: string): void;
   placeholder?: string;
+  /** Focuses the add line each time this changes (the panel's open revision). */
+  focusSignal?: number;
 }
 
-export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder }: ListProps) {
+export function MemoList({ theme, workspaceId, items, update, onInsert, placeholder, focusSignal }: ListProps) {
   return (
     <View>
       {items.map((item, i) => (
@@ -50,7 +52,7 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
           <Row theme={theme} workspaceId={workspaceId} item={item} update={update} onInsert={onInsert} />
         </Appear>
       ))}
-      <AddLine theme={theme} workspaceId={workspaceId} update={update} placeholder={placeholder} />
+      <AddLine theme={theme} workspaceId={workspaceId} update={update} placeholder={placeholder} focusSignal={focusSignal} />
     </View>
   );
 }
@@ -123,7 +125,7 @@ function Action({ theme, icon, label, onPress }: { theme: PluginTheme; icon: str
   );
 }
 
-function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "items" | "placeholder"> & { item: MemoItem }) {
+function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "items" | "placeholder" | "focusSignal"> & { item: MemoItem }) {
   const c = theme.colors;
   const { t, locale } = useT();
   const { fs, lh } = metrics(theme);
@@ -270,7 +272,7 @@ function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "it
 
 const TODO_PREFIX = /^\[\s?\]\s/;
 
-function AddLine({ theme, workspaceId, update, placeholder }: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder">) {
+function AddLine({ theme, workspaceId, update, placeholder, focusSignal }: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder" | "focusSignal">) {
   const c = theme.colors;
   const { t } = useT();
   const { fs, lh, sm } = metrics(theme);
@@ -279,6 +281,10 @@ function AddLine({ theme, workspaceId, update, placeholder }: Pick<ListProps, "t
   const [focused, setFocused] = useState(false);
   const kindPop = usePop(kind, 1.3);
   const todo = kind === "todo";
+  const input = useRef<TextInput>(null);
+  useEffect(() => {
+    if (focusSignal !== undefined) input.current?.focus();
+  }, [focusSignal]);
 
   function change(text: string) {
     // "[ ] " at the start turns the line into a todo, as in Markdown task lists.
@@ -326,6 +332,7 @@ function AddLine({ theme, workspaceId, update, placeholder }: Pick<ListProps, "t
         </Animated.View>
       </Squish>
       <TextInput
+        ref={input}
         value={draft}
         onChangeText={change}
         onSubmitEditing={add}

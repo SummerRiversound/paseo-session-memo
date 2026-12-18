@@ -52,6 +52,10 @@ export const removeItem = (memos: Memos, workspaceId: string, id: string) =>
 
 export const removeWorkspace = (memos: Memos, workspaceId: string) => withItems(memos, workspaceId, []);
 
+/** Drops finished todos and keeps notes and open todos. */
+export const clearDone = (memos: Memos, workspaceId: string) =>
+  withItems(memos, workspaceId, (memos[workspaceId] ?? []).filter((i) => !(i.kind === "todo" && i.done)));
+
 export function progress(items: readonly MemoItem[] | undefined) {
   const todos = (items ?? []).filter((i) => i.kind === "todo");
   return { done: todos.filter((i) => i.done).length, total: todos.length };

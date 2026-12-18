@@ -2,7 +2,7 @@ Nota de sesión guarda notas para cada espacio de trabajo: lo que hay que record
 
 ## Dónde aparece
 
-- **Pastilla Nota** sobre el campo de mensaje: abre la nota de la sesión. Escribe una línea y pulsa Enter. Tab, o empezar la línea con `[ ] `, la convierte en tarea. Al pasar el puntero por una línea puedes editarla, convertirla en nota o tarea, ponerla en el mensaje, darle un vencimiento o eliminarla.
+- **Pestaña de nota**: la pastilla Nota sobre el campo de mensaje, o ⌘⇧M (Ctrl+Shift+M en Windows y Linux), abre la nota de la sesión en el panel junto al chat con el cursor en la línea para añadir; las mismas teclas la cierran. Escribe una línea y pulsa Enter. Tab, o empezar la línea con `[ ] `, la convierte en tarea. Al pasar el puntero por una línea puedes editarla, convertirla en nota o tarea, ponerla en el mensaje, darle un vencimiento o eliminarla. Quitar hechas y Borrar todo eliminan líneas de una vez tras una segunda pulsación. Las teclas se cambian en Ajustes → Atajos.
 - **Tarjeta del chat** al final de cada conversación: muestra la primera línea y el progreso de las tareas. Púlsala para desplegarla.
 - **Nota de sesión** en la barra lateral: muestra la nota de cada espacio de trabajo como tarjetas, con búsqueda y filtros para sesiones con tareas pendientes y sesiones cerradas. Cada tarjeta abre su sesión. Las notas de espacios cerrados se quedan hasta que las eliminas.
 - Cada fila de espacio de trabajo en la barra lateral muestra cuántas tareas quedan.

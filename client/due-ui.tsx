@@ -5,6 +5,7 @@ import { Animated, Platform, Text, TextInput, View } from "react-native";
 import { dueState, parseClock, type Quick, quickDue } from "../shared/due";
 import type { MemoItem } from "../shared/memo-ops";
 import type { T } from "./messages";
+import { bare } from "./styles";
 import { Squish, usePop } from "./motion";
 
 /** Re-renders every `ms` so "passed" labels flip on time. */
@@ -123,7 +124,7 @@ export function DueEditor({
           accessibilityLabel={bad ? t("badTime") : t("due")}
           keyboardType={Platform.OS === "web" ? "default" : "numbers-and-punctuation"}
           maxLength={5}
-          style={{ width: 46, color: c.foreground, fontSize: sm, borderWidth: 0, outlineWidth: 0, padding: 0, backgroundColor: "transparent" }}
+          style={{ width: 46, color: c.foreground, fontSize: sm, ...bare }}
         />
       </View>
       {hasDue ? (
