@@ -73,7 +73,7 @@ export function Appear({ children, delay = 0, style }: { children: ReactNode; de
     <Animated.View
       style={[
         style,
-        { opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [8 * Math.max(f, 0.3), 0] }) }] },
+        { opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [8 * Math.max(f, 0.3), 0], extrapolate: "clamp" }) }] },
       ]}
     >
       {children}

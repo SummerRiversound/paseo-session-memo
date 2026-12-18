@@ -49,7 +49,8 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
   const sm_ = sm(theme);
   const title = items.length ? preview(items) : t("title");
   return (
-    <Appear style={[cardStyle(theme), { marginTop: 10, marginHorizontal: layout.compact ? 12 : 0, overflow: "hidden" }]}>
+    // The host gives a bare canvas at the chat column width, so the card brings its own inset to line up with messages.
+    <Appear style={[cardStyle(theme), { marginTop: 16, marginBottom: 6, marginHorizontal: layout.compact ? 12 : 8, overflow: "hidden" }]}>
       <Squish
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
