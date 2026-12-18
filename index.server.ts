@@ -1,7 +1,9 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { memoSettings } from "./shared/memos";
+import { startReminders } from "./server/reminders";
+import { memoSettings, prefSettings } from "./shared/memos";
 
 export default function contribute(server: PluginServerContext) {
-  server.registerSettings(memoSettings);
-  return () => {};
+  const memos = server.registerSettings(memoSettings);
+  server.registerSettings(prefSettings);
+  return startReminders(server, memos);
 }

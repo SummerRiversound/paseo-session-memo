@@ -10,6 +10,7 @@ import {
   progress,
   removeItem,
   removeWorkspace,
+  setDue,
   setKind,
   toggleItem,
 } from "../shared/memo-ops.ts";
@@ -72,4 +73,17 @@ test("v1 memos (todo-only, no kind) migrate to todos with done kept", () => {
   const v1 = { memos: { ws1: [{ id: "a", text: "t", done: true }] } };
   assert.deepEqual(migrateFromV1(v1), { memos: { ws1: [todo("a", "t", true)] } });
   assert.deepEqual(migrateFromV1({}), { memos: {} });
+});
+
+test("a due time and reminder attach to todos only, and clearing removes both", () => {
+  const m: Memos = { ws1: [todo("a", "t"), note("b", "n")] };
+  const set = setDue(m, "ws1", "a", "2026-12-18T07:00:00.000Z", true);
+  assert.deepEqual(set.ws1[0], { ...todo("a", "t"), due: "2026-12-18T07:00:00.000Z", remind: true });
+  assert.deepEqual(setDue(m, "ws1", "b", "2026-12-18T07:00:00.000Z", true).ws1[1], note("b", "n"));
+  assert.deepEqual(setDue(set, "ws1", "a", null, false).ws1[0], todo("a", "t"));
+});
+
+test("turning a todo with a due time into a note drops the due time", () => {
+  const m: Memos = { ws1: [{ ...todo("a", "t"), due: "2026-12-18T07:00:00.000Z", remind: true }] };
+  assert.deepEqual(setKind(m, "ws1", "a", "note").ws1[0], note("a", "t"));
 });

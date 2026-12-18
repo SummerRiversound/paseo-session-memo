@@ -1,9 +1,51 @@
 {
   "id": "paseo-session-memo",
-  "media": [],
+  "name": "Session memo",
+  "description": "Notes and todos for each workspace, with Markdown, due times and reminders, above the composer, in the chat and in the sidebar.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/session.png",
+    "assets/overview.png"
+  ],
+  "translations": {
+    "ko": {
+      "name": "세션 메모",
+      "description": "워크스페이스마다 메모와 할 일을 마크다운, 마감 시각, 알림과 함께 입력창 위, 채팅, 사이드바에 남깁니다.",
+      "media": [
+        "assets/session-ko.png",
+        "assets/overview-ko.png"
+      ]
+    },
+    "ja": {
+      "name": "セッションメモ",
+      "description": "ワークスペースごとのメモと ToDo を、Markdown・期限・通知付きで、入力欄の上、チャット、サイドバーに残します。"
+    },
+    "zh-CN": {
+      "name": "会话备忘",
+      "description": "为每个工作区记录备忘和待办，支持 Markdown、截止时间和提醒，显示在输入框上方、聊天中和侧边栏。"
+    },
+    "zh-TW": {
+      "name": "工作階段備忘",
+      "description": "為每個工作區記錄備忘和待辦，支援 Markdown、截止時間和提醒，顯示在輸入框上方、聊天中和側邊欄。"
+    },
+    "es": {
+      "name": "Nota de sesión",
+      "description": "Notas y tareas para cada espacio de trabajo, con Markdown, vencimientos y recordatorios, sobre el mensaje, en el chat y en la barra lateral."
+    },
+    "pt-BR": {
+      "name": "Nota da sessão",
+      "description": "Notas e tarefas para cada espaço de trabalho, com Markdown, prazos e lembretes, acima do prompt, no chat e na barra lateral."
+    },
+    "de": {
+      "name": "Sitzungsnotiz",
+      "description": "Notizen und Aufgaben für jeden Workspace, mit Markdown, Fälligkeiten und Erinnerungen, über der Eingabe, im Chat und in der Seitenleiste."
+    },
+    "fr": {
+      "name": "Note de session",
+      "description": "Notes et tâches pour chaque espace de travail, avec Markdown, échéances et rappels, au-dessus du message, dans le chat et dans la barre latérale."
+    }
+  },
   "requirements": {
     "paseo": ">=0.21.3"
-  },
-  "name": "Session memo",
-  "description": "Notes and todos per workspace, with Markdown, in the chat, above the composer and in the sidebar"
+  }
 }

@@ -1,10 +1,22 @@
-Session memo keeps notes for each workspace: lines you want to remember later in that session. Any line can be a plain note or a todo, and lines support inline Markdown (bold, italic, code, links).
+Session memo keeps notes for each workspace: what to remember, or do later, in that session. Each line is a note or a todo, and lines take inline Markdown: bold, italic, code and links.
 
-- A Memo pill above the composer opens the session's memo. Add a line with Enter; Tab (or starting a line with "[ ] ") makes it a todo. A line's arrow puts its text into the composer.
-- A one-line card at the bottom of each chat shows the memo's first line and todo progress; press it to unfold the lines.
-- A Session memos row in the sidebar opens every workspace's memo as cards, with search, a "todos left" filter and a link to each session. Memos of closed workspaces stay there until you clear them.
-- Each workspace row in the sidebar shows its open todo count.
+## Where it shows
 
-Checking, adding, removing and finishing todos animate with springs and small bursts; with Reduce Motion on, changes apply without motion.
+- **Memo pill** above the composer opens the session's memo. Type a line and press Enter. Tab, or starting a line with `[ ] `, makes it a todo. Hover a line to edit it, turn it into a note or todo, put its text into the prompt, give it a due time, or delete it.
+- **Chat card** at the bottom of each conversation shows the memo's first line and todo progress. Press it to unfold the lines.
+- **Session memo** in the sidebar opens every workspace's memo as cards, with search and filters for sessions with todos left and for closed sessions. Each card links to its session. Memos of closed workspaces stay until you delete them.
+- Each workspace row in the sidebar shows how many todos are left.
 
-Memos are stored as plain JSON in this plugin's host-scope settings on the daemon and sync to every connected client. Nothing is sent elsewhere. Requires Paseo 0.21.3 or later.
+## Due times and reminders
+
+A todo can get a due time from quick picks (in 30 minutes, in an hour, this evening, tomorrow at 9:00) or a typed time such as 16:30. The due line turns amber on the day and red once it passes. The bell beside it turns a reminder on: when the time arrives, Paseo sends a notification that opens the session. Reminders are sent by the daemon while it is running; a due time that passes while it is stopped is not notified afterwards. Mute them under Settings → Notifications.
+
+## Settings
+
+Settings → Plugins → Session memo sets how much lines, checkboxes and counts animate: Off, Subtle, Normal or Lively. With the system's Reduce Motion on, nothing moves.
+
+## Data
+
+Memos and the animation setting are stored as plain JSON in this plugin's host settings on the daemon and sync to every app connected to it. The plugin sends nothing to agents or outside services; text goes into a prompt only when you press its arrow. The interface is in English, Korean, Japanese, Simplified and Traditional Chinese, Spanish, Brazilian Portuguese, German and French.
+
+Requires Paseo 0.21.3 or later.

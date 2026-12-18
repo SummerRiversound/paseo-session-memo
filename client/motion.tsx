@@ -1,3 +1,4 @@
+import { useSettings } from "@getpaseo/plugin/client";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -11,10 +12,14 @@ import {
   type ViewStyle,
 } from "react-native";
 
+import { prefSettings } from "../shared/memos";
+
 // Small juice kit on React Native's Animated, so it runs on web, iOS and Android.
-// Every effect checks Reduce Motion and jumps straight to its end state when it is on.
+// Every effect scales with the Animation setting, and jumps to its end state when it is Off
+// or the system's Reduce Motion is on.
 
 const native = Platform.OS !== "web";
+const FACTOR = { off: 0, subtle: 0.5, normal: 1, lively: 1.7 } as const;
 
 export function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -30,9 +35,18 @@ export function useReducedMotion() {
   return reduced;
 }
 
+/** How strongly to move: 0 means no motion at all. */
+export function useMotion() {
+  const reduced = useReducedMotion();
+  const prefs = useSettings(prefSettings);
+  const level = prefs.status === "ready" ? prefs.values.motion : "normal";
+  const f = reduced ? 0 : FACTOR[level];
+  return { f, still: f === 0, lively: level === "lively" };
+}
+
 /** A scale that springs 1 → peak → 1 each time `trigger` changes (not on first render). */
 export function usePop(trigger: unknown, peak = 1.3) {
-  const reduced = useReducedMotion();
+  const { f, still, lively } = useMotion();
   const scale = useRef(new Animated.Value(1)).current;
   const first = useRef(true);
   useEffect(() => {
@@ -40,26 +54,26 @@ export function usePop(trigger: unknown, peak = 1.3) {
       first.current = false;
       return;
     }
-    if (reduced) return;
-    scale.setValue(peak);
-    Animated.spring(scale, { toValue: 1, friction: 4, tension: 220, useNativeDriver: native }).start();
+    if (still) return;
+    scale.setValue(1 + (peak - 1) * f);
+    Animated.spring(scale, { toValue: 1, friction: lively ? 3 : 4, tension: 220, useNativeDriver: native }).start();
   }, [trigger]);
   return scale;
 }
 
 /** Fades and slides its children in on mount; `delay` staggers lists. */
 export function Appear({ children, delay = 0, style }: { children: ReactNode; delay?: number; style?: StyleProp<ViewStyle> }) {
-  const reduced = useReducedMotion();
-  const t = useRef(new Animated.Value(0)).current;
+  const { f, still, lively } = useMotion();
+  const t = useRef(new Animated.Value(still ? 1 : 0)).current;
   useEffect(() => {
-    if (reduced) return t.setValue(1);
-    Animated.spring(t, { toValue: 1, delay, friction: 7, tension: 90, useNativeDriver: native }).start();
-  }, [reduced]);
+    if (still) return t.setValue(1);
+    Animated.spring(t, { toValue: 1, delay, friction: lively ? 5 : 7, tension: 90, useNativeDriver: native }).start();
+  }, [still]);
   return (
     <Animated.View
       style={[
         style,
-        { opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] },
+        { opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [8 * Math.max(f, 0.3), 0] }) }] },
       ]}
     >
       {children}
@@ -70,8 +84,10 @@ export function Appear({ children, delay = 0, style }: { children: ReactNode; de
 const SPARKS = 8;
 
 /** A ring of sparks that bursts from its centre each time `fire` increases. Sits in a relative box. */
-export function Burst({ fire, color, radius = 16 }: { fire: number; color: string; radius?: number }) {
-  const reduced = useReducedMotion();
+export function Burst({ fire, color, radius: base = 16 }: { fire: number; color: string; radius?: number }) {
+  const { f, still: reduced, lively } = useMotion();
+  const radius = base * f;
+  const count = lively ? 12 : SPARKS;
   const t = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (fire === 0 || reduced) return;
@@ -81,8 +97,8 @@ export function Burst({ fire, color, radius = 16 }: { fire: number; color: strin
   if (fire === 0 || reduced) return null;
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: "50%", top: "50%", width: 0, height: 0 }}>
-      {Array.from({ length: SPARKS }, (_, i) => {
-        const a = (i / SPARKS) * Math.PI * 2;
+      {Array.from({ length: count }, (_, i) => {
+        const a = (i / count) * Math.PI * 2;
         const to = (k: number) => t.interpolate({ inputRange: [0, 1], outputRange: [0, radius * k] });
         return (
           <Animated.View
@@ -111,12 +127,12 @@ export function Burst({ fire, color, radius = 16 }: { fire: number; color: strin
 
 /** Pressable that sinks a little while held and springs back. */
 export function Squish({ children, style, ...rest }: PressableProps & { style?: StyleProp<ViewStyle>; children: ReactNode }) {
-  const reduced = useReducedMotion();
+  const { f, still } = useMotion();
   const scale = useRef(new Animated.Value(1)).current;
   const to = (v: number) =>
-    !reduced && Animated.spring(scale, { toValue: v, friction: 5, tension: 300, useNativeDriver: native }).start();
+    !still && Animated.spring(scale, { toValue: v, friction: 5, tension: 300, useNativeDriver: native }).start();
   return (
-    <Pressable {...rest} onPressIn={() => to(0.94)} onPressOut={() => to(1)}>
+    <Pressable {...rest} onPressIn={() => to(1 - 0.06 * f)} onPressOut={() => to(1)}>
       <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>
   );
@@ -124,7 +140,7 @@ export function Squish({ children, style, ...rest }: PressableProps & { style?: 
 
 /** 0 → 1 over `ms`, restarting when `trigger` changes; 1 at once under Reduce Motion. */
 export function useSweep(trigger: unknown, ms = 240) {
-  const reduced = useReducedMotion();
+  const { still: reduced } = useMotion();
   const t = useRef(new Animated.Value(1)).current;
   const first = useRef(true);
   useEffect(() => {
@@ -141,7 +157,7 @@ export function useSweep(trigger: unknown, ms = 240) {
 
 /** Animated value that eases toward `to` whenever it changes (progress bars, rotations). */
 export function useEased(to: number, ms = 260) {
-  const reduced = useReducedMotion();
+  const { still: reduced } = useMotion();
   const v = useRef(new Animated.Value(to)).current;
   useEffect(() => {
     if (reduced) return v.setValue(to);
@@ -152,7 +168,7 @@ export function useEased(to: number, ms = 260) {
 
 /** Runs `done` after a short exit animation (or at once under Reduce Motion). */
 export function useExit() {
-  const reduced = useReducedMotion();
+  const { still: reduced } = useMotion();
   const t = useRef(new Animated.Value(1)).current;
   const leave = (done: () => void) => {
     if (reduced) return done();

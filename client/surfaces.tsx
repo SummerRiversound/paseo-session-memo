@@ -24,6 +24,7 @@ import { Animated, TextInput as RNTextInput, Text, View } from "react-native";
 import { type MemoItem, type Memos, openCount, preview, removeWorkspace } from "../shared/memo-ops";
 import { MemoList, Progress } from "./memo-list";
 import { Appear, Squish, useEased, usePop } from "./motion";
+import { type T, useT } from "./messages";
 import { useMemos } from "./use-memos";
 
 const ICON = "StickyNote";
@@ -36,6 +37,7 @@ function cardStyle(theme: PluginTheme) {
 
 // D: one collapsed line at the bottom of each chat while the session has memos; press to unfold.
 export function MemoFooter({ agentId, theme, layout }: PluginChatFooterItemProps) {
+  const { t } = useT();
   const workspaceId = useAgent(agentId, (a) => a.workspaceId);
   const { memos, update } = useMemos();
   const [open, setOpen] = useState(false);
@@ -49,7 +51,7 @@ export function MemoFooter({ agentId, theme, layout }: PluginChatFooterItemProps
       <Squish
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`세션 메모: ${preview(items)}`}
+        accessibilityLabel={t("footer", { text: preview(items) })}
         onPress={() => setOpen((v) => !v)}
         style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
       >
@@ -73,17 +75,18 @@ export function MemoFooter({ agentId, theme, layout }: PluginChatFooterItemProps
   );
 }
 
-function pillLabel(items: readonly MemoItem[] | undefined, justFinished: boolean) {
-  if (justFinished) return "메모 · 다 했어요 ✓";
-  if (!items?.length) return "메모";
+function pillLabel(t: T, items: readonly MemoItem[] | undefined, justFinished: boolean) {
+  if (justFinished) return t("pillAllDone");
+  if (!items?.length) return t("pill");
   const open = openCount(items);
-  if (open) return `메모 · 할 일 ${open}`;
+  if (open) return t("pillTodos", { count: open });
   const p = preview(items);
-  return `메모 · ${p.length > 14 ? `${p.slice(0, 14)}…` : p}`;
+  return t("pillPreview", { text: p.length > 14 ? `${p.slice(0, 14)}…` : p });
 }
 
 // E: a pill above the composer; always there so the first line can be added from it.
 export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPillItemProps) {
+  const { t } = useT();
   const { memos } = useMemos();
   const items = workspaceId && memos ? memos[workspaceId] : undefined;
   const open = openCount(items);
@@ -101,11 +104,12 @@ export function MemoPill({ workspaceId, agentId, openPopover }: PluginComposerPi
   }, [open]);
   if (!workspaceId || !agentId || !memos) return null;
   return (
-    <ComposerPill icon={ICON} label={pillLabel(items, cheer)} title="이 세션 메모" onPress={() => openPopover(MemoPopover)} />
+    <ComposerPill icon={ICON} label={pillLabel(t, items, cheer)} title={t("pillTitle")} onPress={() => openPopover(MemoPopover)} />
   );
 }
 
 export function MemoPopover({ theme, workspaceId, agentId, close, openScreen }: PluginComposerPillPopoverProps) {
+  const { t } = useT();
   const { memos, update } = useMemos();
   const [composer] = useComposers({ agentId: agentId ?? "" });
   if (!workspaceId || !memos) return null;
@@ -121,14 +125,14 @@ export function MemoPopover({ theme, workspaceId, agentId, close, openScreen }: 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
-        <Text style={{ flex: 1, color: c.foregroundMuted, fontWeight: "500", fontSize: sm(theme) }}>세션 메모</Text>
+        <Text style={{ flex: 1, color: c.foregroundMuted, fontWeight: "500", fontSize: sm(theme) }}>{t("title")}</Text>
         <Progress theme={theme} items={items} />
         <Squish accessibilityRole="link" onPress={() => openScreen({ screenId: "memos" })} hitSlop={8}>
-          <Text style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>모아보기</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: sm(theme) }}>{t("overview")}</Text>
         </Squish>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 12 }}>
-        <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} onInsert={insert} placeholder="이 세션에 남길 메모" />
+        <MemoList theme={theme} workspaceId={workspaceId} items={items} update={update} onInsert={insert} placeholder={t("sessionPlaceholder")} />
       </ScrollView>
     </View>
   );
@@ -136,6 +140,7 @@ export function MemoPopover({ theme, workspaceId, agentId, close, openScreen }: 
 
 // Sidebar meta line under each workspace title. Drawn by Paseo, so no motion here.
 export function MemoRowBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps) {
+  const { t } = useT();
   const { memos } = useMemos();
   const items = memos?.[workspaceId];
   if (!items?.length) return null;
@@ -145,7 +150,7 @@ export function MemoRowBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps) 
       icon={ICON}
       label={open ? String(open) : undefined}
       tone={open ? "warning" : "muted"}
-      accessibilityLabel={open ? `남은 할 일 ${open}개` : "메모 있음"}
+      accessibilityLabel={open ? t("badgeTodos", { count: open }) : t("badgeNote")}
     />
   );
 }
@@ -156,19 +161,20 @@ function totalOpen(memos: Memos | null) {
 
 // F: sidebar row (its count bounces when it changes) + a screen with every session's memos.
 export function MemosSidebarItem({ theme, currentScreen, openScreen }: PluginSidebarItemProps) {
+  const { t } = useT();
   const { memos } = useMemos();
   const open = totalOpen(memos);
   const pop = usePop(open, 1.45);
   return (
     <SidebarRow
       icon={ICON}
-      label="세션 메모"
+      label={t("title")}
       active={currentScreen?.screenId === "memos"}
       onPress={() => openScreen({ screenId: "memos" })}
       trailing={
         open ? (
           <Animated.Text style={{ color: theme.colors.statusWarning, fontSize: sm(theme), transform: [{ scale: pop }] }}>
-            할 일 {open}
+            {t("sidebarTodos", { count: open })}
           </Animated.Text>
         ) : null
       }
@@ -179,6 +185,7 @@ export function MemosSidebarItem({ theme, currentScreen, openScreen }: PluginSid
 type Filter = "all" | "todo" | "closed";
 
 export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
+  const { t } = useT();
   const { status, error, memos, update } = useMemos();
   const live = useWorkspaces();
   const liveIds = useMemo(() => new Set(live.map((r) => r.id)), [live]);
@@ -189,7 +196,7 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
   if (!memos) {
     return (
       <View style={{ flex: 1, padding: 24, backgroundColor: c.surface0 }}>
-        <Text style={{ color: c.statusDanger }}>메모를 불러오지 못했어요: {error}</Text>
+        <Text style={{ color: c.statusDanger }}>{t("loadFailed", { error: error ?? "" })}</Text>
       </View>
     );
   }
@@ -202,9 +209,9 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
     return !q || memos[id].some((i) => i.text.toLowerCase().includes(q));
   });
   const chips: [Filter, string][] = [
-    ["all", "전체"],
-    ["todo", "할 일 남음"],
-    ...(closedCount ? ([["closed", `닫힌 세션 ${closedCount}`]] as [Filter, string][]) : []),
+    ["all", t("filterAll")],
+    ["todo", t("filterTodo")],
+    ...(closedCount ? ([["closed", t("filterClosed", { count: closedCount })]] as [Filter, string][]) : []),
   ];
   const lines = Object.values(memos).reduce((n, items) => n + items.length, 0);
 
@@ -212,9 +219,9 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
     <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ padding: layout.compact ? 16 : 28, gap: 16 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
         <View style={{ flex: 1, minWidth: 200 }}>
-          <Text style={{ color: c.foreground, fontSize: theme.fontSize?.["2xl"] ?? 22, fontWeight: "600" }}>세션 메모</Text>
+          <Text style={{ color: c.foreground, fontSize: theme.fontSize?.["2xl"] ?? 22, fontWeight: "600" }}>{t("title")}</Text>
           <Text style={{ color: c.foregroundMuted, fontSize: base(theme) }}>
-            메모 {lines}줄 · 남은 할 일 {totalOpen(memos)}개
+            {t("summary", { lines, todos: totalOpen(memos) })}
           </Text>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 8, backgroundColor: c.surface1, paddingHorizontal: 10, width: layout.compact ? "100%" : 240 }}>
@@ -222,9 +229,9 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
           <RNTextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="메모 검색"
+            placeholder={t("search")}
             placeholderTextColor={c.foregroundMuted}
-            accessibilityLabel="메모 검색"
+            accessibilityLabel={t("search")}
             style={{ flex: 1, paddingVertical: 7, color: c.foreground, fontSize: base(theme), borderWidth: 0, outlineWidth: 0, backgroundColor: "transparent" }}
           />
         </View>
@@ -255,7 +262,7 @@ export function MemosScreen({ theme, layout, navigation }: PluginScreenProps) {
         <Appear style={[cardStyle(theme), { padding: 24, alignItems: "center", gap: 8 }]}>
           <Icon name={ICON} size={22} color={c.foregroundMuted} />
           <Text style={{ color: c.foregroundMuted, fontSize: base(theme), textAlign: "center" }}>
-            {all.length === 0 ? "아직 메모가 없어요. 세션 입력창 위 '메모' 알약에서 적어 보세요." : "조건에 맞는 메모가 없어요."}
+            {all.length === 0 ? t("emptyAll") : t("emptyFilter")}
           </Text>
         </Appear>
       ) : (
@@ -285,12 +292,13 @@ function SessionCard({
   update: ReturnType<typeof useMemos>["update"];
 }) {
   const ws = useWorkspace(workspaceId, (w) => ({ name: w.title ?? w.name, project: w.projectDisplayName }));
+  const { t } = useT();
   const c = theme.colors;
   return (
     <View style={[cardStyle(theme), { padding: 14, gap: 8, opacity: closed ? 0.6 : 1 }]}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontWeight: "600", fontSize: base(theme) }}>
-          {ws?.name ?? "닫힌 세션"}
+          {ws?.name ?? t("closedSession")}
         </Text>
         {ws?.project ? <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: sm(theme) }}>{ws.project}</Text> : null}
         <View style={{ flex: 1 }} />
@@ -300,12 +308,12 @@ function SessionCard({
       <View style={{ flexDirection: "row", gap: 16, borderTopWidth: 1, borderColor: c.border, paddingTop: 8 }}>
         {!closed && navigation ? (
           <Squish accessibilityRole="link" onPress={() => navigation.openWorkspace({ workspaceId })} hitSlop={8}>
-            <Text style={{ color: c.accent, fontSize: sm(theme) }}>세션 열기 →</Text>
+            <Text style={{ color: c.accent, fontSize: sm(theme) }}>{t("openSession")}</Text>
           </Squish>
         ) : null}
         {closed ? (
           <Squish accessibilityRole="button" onPress={() => void update((m) => removeWorkspace(m, workspaceId))} hitSlop={8}>
-            <Text style={{ color: c.statusDanger, fontSize: sm(theme) }}>메모 지우기</Text>
+            <Text style={{ color: c.statusDanger, fontSize: sm(theme) }}>{t("clearMemo")}</Text>
           </Squish>
         ) : null}
       </View>

@@ -1,18 +1,23 @@
 {
   "name": "paseo-session-memo",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Notes and todos for each Paseo workspace, with Markdown, due times and reminders.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SummerRiversound/paseo-session-memo.git"
+  },
+  "license": "MIT",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
-    "index.client.ts",
     "index.client.tsx",
     "index.server.ts",
-    "index.server.tsx",
     "client/",
     "server/",
-    "shared/"
+    "shared/",
+    "assets/"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",

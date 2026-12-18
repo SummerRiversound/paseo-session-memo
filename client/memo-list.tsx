@@ -11,9 +11,12 @@ import {
   type Memos,
   progress,
   removeItem,
+  setDue,
   setKind,
   toggleItem,
 } from "../shared/memo-ops";
+import { DueChip, DueEditor } from "./due-ui";
+import { type T, useT } from "./messages";
 import { Appear, Burst, Squish, useEased, useExit, usePop, useSweep } from "./motion";
 import { newId } from "./use-memos";
 
@@ -122,16 +125,18 @@ function Action({ theme, icon, label, onPress }: { theme: PluginTheme; icon: str
 
 function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "items" | "placeholder"> & { item: MemoItem }) {
   const c = theme.colors;
+  const { t, locale } = useT();
   const { fs, lh } = metrics(theme);
   const [hover, setHover] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [dueOpen, setDueOpen] = useState(false);
   const [draft, setDraft] = useState(item.text);
   const kindPop = usePop(item.kind, 1.2);
   const strike = useSweep(item.done, 260);
   const exit = useExit();
   const todo = item.kind === "todo";
   const done = todo && item.done;
-  const showActions = !web || hover || editing;
+  const showActions = !web || hover || editing || dueOpen;
 
   function save() {
     setEditing(false);
@@ -177,11 +182,11 @@ function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "it
                 }
               }}
               autoFocus
-              accessibilityLabel="줄 고치기"
+              accessibilityLabel={t("editLine")}
               style={[bare, { color: c.foreground, fontSize: fs, lineHeight: lh, minHeight: lh }]}
             />
           ) : (
-            <Pressable accessibilityHint="눌러서 고치기" onPress={() => { setDraft(item.text); setEditing(true); }}>
+            <Pressable accessibilityHint={t("editHint")} onPress={() => { setDraft(item.text); setEditing(true); }}>
               <Inline
                 theme={theme}
                 text={item.text}
@@ -208,20 +213,53 @@ function Row({ theme, workspaceId, item, update, onInsert }: Omit<ListProps, "it
               ) : null}
             </Pressable>
           )}
+          {todo ? (
+            <DueChip
+              theme={theme}
+              item={item}
+              t={t}
+              locale={locale}
+              onEdit={() => setDueOpen((v) => !v)}
+              onToggleRemind={() => void update((m) => setDue(m, workspaceId, item.id, item.due ?? null, !item.remind))}
+            />
+          ) : null}
+          {dueOpen ? (
+            <DueEditor
+              theme={theme}
+              t={t}
+              hasDue={!!item.due}
+              onPick={(d) => {
+                setDueOpen(false);
+                void update((m) => setDue(m, workspaceId, item.id, d.toISOString(), item.remind ?? false));
+              }}
+              onClear={() => {
+                setDueOpen(false);
+                void update((m) => setDue(m, workspaceId, item.id, null, false));
+              }}
+            />
+          ) : null}
         </View>
 
-        <View style={{ flexDirection: "row", gap: 2, height: lh, alignItems: "center", opacity: showActions ? 1 : 0 }} pointerEvents={showActions ? "auto" : "none"}>
-          {onInsert && !done ? <Action theme={theme} icon="CornerDownLeft" label="입력창에 넣기" onPress={() => onInsert(item.text)} /> : null}
+        {/* On web the actions float over the line's end on hover, so hidden ones take no width. */}
+        <View
+          style={[
+            { flexDirection: "row", gap: 2, height: lh, alignItems: "center", opacity: showActions ? 1 : 0 },
+            web ? { position: "absolute", right: 4, top: 4, paddingLeft: 6, borderRadius: 6, backgroundColor: c.surface2 } : null,
+          ]}
+          pointerEvents={showActions ? "auto" : "none"}
+        >
+          {onInsert && !done ? <Action theme={theme} icon="CornerDownLeft" label={t("insert")} onPress={() => onInsert(item.text)} /> : null}
+          {todo && !done ? <Action theme={theme} icon="Clock" label={t("due")} onPress={() => setDueOpen((v) => !v)} /> : null}
           <Action
             theme={theme}
             icon={todo ? "Text" : "SquareCheck"}
-            label={todo ? "메모로 바꾸기" : "할 일로 바꾸기"}
+            label={todo ? t("toNote") : t("toTodo")}
             onPress={() => void update((m) => setKind(m, workspaceId, item.id, todo ? "note" : "todo"))}
           />
           <Action
             theme={theme}
             icon="X"
-            label="지우기"
+            label={t("remove")}
             onPress={() => exit.leave(() => void update((m) => removeItem(m, workspaceId, item.id)))}
           />
         </View>
@@ -234,6 +272,7 @@ const TODO_PREFIX = /^\[\s?\]\s/;
 
 function AddLine({ theme, workspaceId, update, placeholder }: Pick<ListProps, "theme" | "workspaceId" | "update" | "placeholder">) {
   const c = theme.colors;
+  const { t } = useT();
   const { fs, lh, sm } = metrics(theme);
   const [kind, setKindState] = useState<MemoKind>("note");
   const [draft, setDraft] = useState("");
@@ -273,7 +312,7 @@ function AddLine({ theme, workspaceId, update, placeholder }: Pick<ListProps, "t
     >
       <Squish
         accessibilityRole="button"
-        accessibilityLabel={todo ? "할 일로 추가 중. 눌러서 메모로" : "메모로 추가 중. 눌러서 할 일로"}
+        accessibilityLabel={todo ? t("addingTodo") : t("addingNote")}
         onPress={flip}
         hitSlop={8}
         style={{ width: 15, height: lh, alignItems: "center", justifyContent: "center" }}
@@ -299,14 +338,14 @@ function AddLine({ theme, workspaceId, update, placeholder }: Pick<ListProps, "t
             flip();
           }
         }}
-        placeholder={todo ? "할 일 추가" : (placeholder ?? "메모 추가")}
+        placeholder={todo ? t("addTodo") : (placeholder ?? t("addNote"))}
         placeholderTextColor={c.foregroundMuted}
-        accessibilityLabel="메모 줄 추가"
+        accessibilityLabel={t("addLine")}
         style={[bare, { flex: 1, color: c.foreground, fontSize: fs, lineHeight: lh, minHeight: lh }]}
       />
       {web && focused ? (
         <Text style={{ color: c.foregroundMuted, fontSize: sm - 1, borderWidth: 1, borderColor: c.border, borderRadius: 4, paddingHorizontal: 4 }}>
-          Tab {todo ? "메모" : "할 일"}
+          {todo ? t("tabToNote") : t("tabToTodo")}
         </Text>
       ) : null}
     </View>

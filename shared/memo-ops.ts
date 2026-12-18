@@ -6,6 +6,10 @@ export interface MemoItem {
   kind: MemoKind;
   text: string;
   done: boolean;
+  /** ISO time; todos only. */
+  due?: string;
+  /** Notify when `due` arrives; todos only. */
+  remind?: boolean;
 }
 export type Memos = Record<string, MemoItem[]>;
 
@@ -30,7 +34,15 @@ export const toggleItem = (memos: Memos, workspaceId: string, id: string) =>
   mapItem(memos, workspaceId, id, (i) => (i.kind === "todo" ? { ...i, done: !i.done } : i));
 
 export const setKind = (memos: Memos, workspaceId: string, id: string, kind: MemoKind) =>
-  mapItem(memos, workspaceId, id, (i) => ({ ...i, kind, done: kind === "todo" ? i.done : false }));
+  mapItem(memos, workspaceId, id, ({ due: _d, remind: _r, ...i }) =>
+    kind === "todo" ? { ...i, kind, ...(_d ? { due: _d } : {}), ...(_r ? { remind: _r } : {}) } : { ...i, kind, done: false },
+  );
+
+/** Set or clear (due null) a todo's due time and reminder. */
+export const setDue = (memos: Memos, workspaceId: string, id: string, due: string | null, remind: boolean) =>
+  mapItem(memos, workspaceId, id, ({ due: _d, remind: _r, ...i }) =>
+    i.kind === "todo" && due ? { ...i, due, ...(remind ? { remind: true } : {}) } : i,
+  );
 
 export const editItem = (memos: Memos, workspaceId: string, id: string, text: string) =>
   mapItem(memos, workspaceId, id, (i) => (text.trim() ? { ...i, text: text.trim() } : null));
