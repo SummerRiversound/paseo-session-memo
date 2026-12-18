@@ -159,6 +159,7 @@ export function MemoList({ theme, workspaceId, items, update, onInsert, placehol
         update={update}
         onInsert={onInsert}
         placeholder={placeholder}
+        quiet={items.length > 0}
         focusSignal={focusSignal}
         refocus={addFocus}
         onLineKey={addKey}
@@ -536,6 +537,7 @@ function AddLine({
   update,
   onInsert,
   placeholder,
+  quiet,
   focusSignal,
   refocus,
   onLineKey,
@@ -544,6 +546,8 @@ function AddLine({
   onAdded,
   onClose,
 }: Pick<ListProps, "theme" | "workspaceId" | "update" | "onInsert" | "placeholder" | "focusSignal"> & {
+  /** Lines exist above, so the hint shows only while the add line is hovered or focused. */
+  quiet?: boolean;
   /** Focuses the add line each time this changes (the keyboard moved down into it). */
   refocus: number;
   onLineKey(key: LineKey, draft: string): boolean;
@@ -667,12 +671,17 @@ function AddLine({
   const { style: growStyle, ...inputProps } = line.props;
   const focused = line.focused;
   const input = line.ref;
+  const [hover, setHover] = useState(false);
   useEffect(() => {
     if (focusSignal !== undefined || refocus) input.current?.focus();
   }, [focusSignal, refocus]);
 
   return (
-    <View style={{ marginTop: between ? 0 : 2, paddingLeft: indent * INDENT_STEP }}>
+    <View
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      style={{ marginTop: between ? 0 : 2, paddingLeft: indent * INDENT_STEP }}
+    >
       <View
         style={{
           flexDirection: "row",
@@ -704,7 +713,7 @@ function AddLine({
           <TextInput
             ref={input}
             {...inputProps}
-            placeholder={todo ? t("addTodo") : (placeholder ?? t("addNote"))}
+            placeholder={quiet && !focused && !hover ? "" : todo ? t("addTodo") : (placeholder ?? t("addNote"))}
             placeholderTextColor={c.foregroundMuted}
             accessibilityLabel={t("addLine")}
             style={[bare, { color: c.foreground, ...text }, growStyle]}

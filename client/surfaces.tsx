@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
 import { type MemoItem, type Memos, clearDone, openCount, preview, progress, removeWorkspace } from "../shared/memo-ops";
 import { setCardOpen, toggleCard, useCard } from "./card-state";
-import { ConfirmButton, OPEN_ACTION } from "./controls";
+import { ClearMenu, OPEN_ACTION } from "./controls";
 import { MemoList, Progress } from "./memo-list";
 import { Appear, Squish, useEased, usePop } from "./motion";
 import { type T, useT } from "./messages";
@@ -72,6 +72,16 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
           {title}
         </Text>
         <Progress theme={theme} items={items} />
+        {open && items.length > 0 ? (
+          <ClearMenu
+            theme={theme}
+            label={t("clearMenu")}
+            choices={[
+              ...(progress(items).done > 0 ? [{ label: t("clearDone"), onPress: () => void update((m) => clearDone(m, workspaceId)) }] : []),
+              { label: t("clearAll"), danger: true, onPress: () => void update((m) => removeWorkspace(m, workspaceId)) },
+            ]}
+          />
+        ) : null}
         <Squish accessibilityRole="link" accessibilityLabel={t("overview")} onPress={() => openScreen({ screenId: "memos", params: { agentId } })} hitSlop={8} style={{ padding: 2, borderRadius: 5 }}>
           <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
         </Squish>
@@ -82,7 +92,7 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
         </Animated.View>
       </Squish>
       {open ? (
-        <Appear style={{ paddingHorizontal: 14, paddingBottom: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 6 }}>
+        <Appear style={{ paddingHorizontal: 14, paddingBottom: 8, borderTopWidth: 1, borderColor: c.border, paddingTop: 6 }}>
           <MemoList
             theme={theme}
             workspaceId={workspaceId}
@@ -92,14 +102,6 @@ export function MemoFooter({ agentId, theme, layout, openScreen }: PluginChatFoo
             placeholder={t("sessionPlaceholder")}
             focusSignal={focus || undefined}
           />
-          {items.length > 0 ? (
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, marginTop: 6 }}>
-              {progress(items).done > 0 ? (
-              <ConfirmButton theme={theme} label={t("clearDone")} confirm={t("confirmClear")} onConfirm={() => void update((m) => clearDone(m, workspaceId))} />
-            ) : null}
-              <ConfirmButton theme={theme} label={t("clearAll")} confirm={t("confirmClear")} onConfirm={() => void update((m) => removeWorkspace(m, workspaceId))} />
-            </View>
-          ) : null}
         </Appear>
       ) : null}
     </Appear>
