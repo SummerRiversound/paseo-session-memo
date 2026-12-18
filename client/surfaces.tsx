@@ -152,13 +152,12 @@ export function MemoRowBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps) 
   const items = memos?.[workspaceId];
   if (!items?.length) return null;
   const open = openCount(items);
+  // Two short counts: every line (muted), and the todos still open (warning) when there are any.
   return (
-    <WorkspaceRowBadge
-      icon={ICON}
-      label={open ? String(open) : undefined}
-      tone={open ? "warning" : "muted"}
-      accessibilityLabel={open ? t("badgeTodos", { count: open }) : t("badgeNote")}
-    />
+    <>
+      <WorkspaceRowBadge icon={ICON} label={String(items.length)} tone="muted" accessibilityLabel={t("badgeLines", { count: items.length })} />
+      {open ? <WorkspaceRowBadge icon="SquareCheck" label={String(open)} tone="warning" accessibilityLabel={t("badgeTodos", { count: open })} /> : null}
+    </>
   );
 }
 
